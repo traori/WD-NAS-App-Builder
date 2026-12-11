@@ -63,6 +63,43 @@ class CgroupTest(unittest.TestCase):
     def test_missing_child_tasks_fails_closed(self):
         self.run_case('combined', 1, setup_group=False)
 
+    def test_devices_mount_already_present(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = pathlib.Path(d)
+            devices = base / 'devices'
+            devices.mkdir()
+            (devices / 'devices.list').write_text('a *:* rwm\n')
+            mounts = base / 'mounts'
+            mounts.write_text(f'cgroup {devices} cgroup rw,relatime,devices 0 0\n')
+            src = self.source.replace('/proc/self/mounts', str(mounts))
+            code = function(src, 'devices_cgroup_mount') + '\n'
+            code += function(src, 'ensure_devices_cgroup_mount') + '\n'
+            code += 'log() { :; }\n'
+            code += 'mount() { exit 44; }\n'
+            code += 'ensure_devices_cgroup_mount\n'
+            result = subprocess.run(['sh', '-c', code], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_devices_mount_failure_fails_closed(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = pathlib.Path(d)
+            mounts = base / 'mounts'
+            mounts.write_text('')
+            src = self.source.replace('/proc/self/mounts', str(mounts))
+            src = src.replace('/run/docker-cgroups/devices', str(base / 'devices'))
+            code = function(src, 'devices_cgroup_mount') + '\n'
+            code += function(src, 'ensure_devices_cgroup_mount') + '\n'
+            code += 'log() { :; }\n'
+            code += 'mount() { return 1; }\n'
+            code += 'ensure_devices_cgroup_mount\n'
+            result = subprocess.run(['sh', '-c', code], text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+
+    def test_devices_mount_checked_before_daemon_start(self):
+        start = function(self.source, 'docker_start')
+        self.assertIn('ensure_devices_cgroup_mount || return 1', start)
+        self.assertNotIn('umount /sys/fs/cgroup', self.source)
+
     def test_no_systemwide_cgroup_unmount(self):
         self.assertNotIn('umount /sys/fs/cgroup', self.source)
         self.assertNotIn('/usr/sbin/cgroupfs-umount', self.source)
