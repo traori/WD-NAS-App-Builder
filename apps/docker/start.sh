@@ -26,7 +26,10 @@
 . "$1/helpers.sh" "$0" "$1"
 
 log 'Running daemon setup'
-"${APP_PATH}/daemon.sh" setup
+if ! "${APP_PATH}/daemon.sh" setup; then
+    log 'Docker setup failed'
+    exit 1
+fi
 
 # Starting is a no-op when Docker is already running, and only returns once it is ready for commands
 log 'Running daemon start'
@@ -35,6 +38,13 @@ if ! "${APP_PATH}/daemon.sh" start; then
     log "Docker failed to start, see: ${APP_PERSISTENT_DATA_PATH}/docker.log"
 
     exit 1
+fi
+
+# During initial commissioning, keep Portainer off until dockerd is verified.
+# The marker resides beside (not inside) the app, and persists across reinstalls.
+if [ -f "${APP_PERSISTENT_DATA_PATH}/skip_portainer" ]; then
+    log 'Skipping Portainer because _docker/skip_portainer exists'
+    exit 0
 fi
 
 # Install Portainer (if there is no existing Portainer container (running or not))
