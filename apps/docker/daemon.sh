@@ -40,8 +40,49 @@ is_mountpoint() {
     awk -v mnt="$1" '$2 == mnt { found = 1 } END { exit !found }' /proc/self/mounts
 }
 
+# Locate the existing cgroup-v1 mount that carries the memory controller.
+# Preserve combined CPU/memory mounts managed by WD firmware.
+memory_cgroup_mount() {
+    awk '$3 == "cgroup" {
+        n = split($4, options, ",")
+        for (i = 1; i <= n; i++) {
+            if (options[i] == "memory") {
+                print $2
+                break
+            }
+        }
+    }' /proc/self/mounts | while IFS= read -r candidate; do
+        if [ -f "${candidate}/memory.limit_in_bytes" ] &&
+           [ -f "${candidate}/memory.usage_in_bytes" ]; then
+            printf '%s\n' "${candidate}"
+            break
+        fi
+    done
+}
+
+# Some implementations of cgroupfs-mount fail when controllers are already
+# mounted. Always verify the resulting mounts, not just its return status.
+ensure_memory_cgroup_mount() {
+    CGROUP_MEMORY_MOUNT="$(memory_cgroup_mount)"
+    if [ -n "${CGROUP_MEMORY_MOUNT}" ]; then
+        log "Using existing memory cgroup: ${CGROUP_MEMORY_MOUNT}"
+        return 0
+    fi
+
+    log 'No memory cgroup mounted; running cgroupfs-mount'
+    if ! /usr/sbin/cgroupfs-mount; then
+        log 'WARNING: cgroupfs-mount returned an error; rechecking mounts'
+    fi
+    CGROUP_MEMORY_MOUNT="$(memory_cgroup_mount)"
+    if [ -z "${CGROUP_MEMORY_MOUNT}" ]; then
+        log 'ERROR: memory cgroup is unavailable after cgroupfs-mount'
+        return 1
+    fi
+    log "Using memory cgroup: ${CGROUP_MEMORY_MOUNT}"
+}
+
 is_docker_setup() {
-    if [ "$(readlink /var/lib/docker)" = "${DOCKER_ROOT}" ] && is_mountpoint /sys/fs/cgroup/memory; then
+    if [ "$(readlink /var/lib/docker)" = "${DOCKER_ROOT}" ] && [ -n "$(memory_cgroup_mount)" ]; then
         log 'Docker is setup'
 
         return 0
@@ -138,6 +179,10 @@ docker_setup() {
         log 'Found Docker symlink'
     else
         log "Creating Docker symlink: /var/lib/docker -> ${DOCKER_ROOT}"
+        if [ -e /var/lib/docker ] && [ ! -L /var/lib/docker ]; then
+            log 'ERROR: /var/lib/docker is a real directory; refusing to remove it'
+            return 1
+        fi
         rm -f /var/lib/docker
         ln -sf "${DOCKER_ROOT}" /var/lib/docker
     fi
@@ -198,8 +243,7 @@ docker_setup() {
     load_app_module iptable_raw
 
     log 'Setting up cgroup'
-    umount /sys/fs/cgroup 2>/dev/null
-    /usr/sbin/cgroupfs-mount
+    ensure_memory_cgroup_mount || return 1
 
     # On Yosemite /dev/pts is not mounted; required for Docker container tty
     if [ ! -d /dev/pts ]; then
@@ -225,7 +269,12 @@ docker_start() {
 
     # Clear any mounts left behind by a previous Docker that didn't shut down cleanly
     dm_cleanup
-    set_docker_cgroup
+    set_docker_cgroup || {
+        log 'ERROR: unable to enforce Docker memory limit; refusing to start'
+        return 1
+    }
+    CGROUP_MEMORY_MOUNT="$(memory_cgroup_mount)"
+    [ -n "${CGROUP_MEMORY_MOUNT}" ] || return 1
 
     # Docker 28+ uses the iptables "raw" table to stop other machines reaching container ports that aren't published.
     # Without it (no iptable_raw module) containers can't start at all, so fall back to running without those rules
@@ -253,7 +302,10 @@ docker_start() {
 
     # Join the memory cgroup before starting the daemon, so that containerd and all containers are limited too
     log "Starting dockerd (log: ${DOCKER_LOG})"
-    sh -c 'echo $$ > /sys/fs/cgroup/memory/docker/tasks 2>/dev/null; exec "$0" --ip-masq=true --config-file "$1"' "${DOCKERD}" "${DOCKER_CONFIG_FILE}" >> "${DOCKER_LOG}" 2>&1 &
+    # Do not start an unlimited daemon if cgroup assignment fails.
+    sh -c 'echo "$" > "$1/tasks" || exit 1; shift; exec "$@"' sh \
+        "${CGROUP_MEMORY_MOUNT}/docker" "${DOCKERD}" --ip-masq=true \
+        --config-file "${DOCKER_CONFIG_FILE}" >> "${DOCKER_LOG}" 2>&1 &
     pid=$!
 
     # Wait for the daemon to accept commands
@@ -327,8 +379,8 @@ docker_cleanup() {
 
     dm_cleanup
 
-    # Remove cgroup stuff
-    /usr/sbin/cgroupfs-umount
+    # The NAS owns the system cgroup hierarchy; do not unmount it.
+    log 'Leaving system cgroup mounts intact'
 }
 
 # The share of the NAS's memory that Docker and all its containers may use, in percent: the one chosen on the management
@@ -368,26 +420,38 @@ set_docker_cgroup() {
 
     log "Total RAM: ${mem_total_kb} KB"
 
-    if is_mountpoint /sys/fs/cgroup/memory; then
-        log 'Creating /sys/fs/cgroup/memory/docker'
-        mkdir -p /sys/fs/cgroup/memory/docker
-    else
-        log '/sys/fs/cgroup/memory is not a cgroup mount'
-
+    CGROUP_MEMORY_MOUNT="$(memory_cgroup_mount)"
+    if [ -z "${CGROUP_MEMORY_MOUNT}" ]; then
+        log 'ERROR: memory cgroup is not mounted'
+        return 1
+    fi
+    docker_group="${CGROUP_MEMORY_MOUNT}/docker"
+    log "Creating ${docker_group}"
+    if ! mkdir -p "${docker_group}"; then
+        log 'ERROR: cannot create Docker memory cgroup'
+        return 1
+    fi
+    if [ ! -f "${docker_group}/tasks" ] || [ ! -f "${docker_group}/memory.limit_in_bytes" ]; then
+        log 'ERROR: Docker memory cgroup files are missing'
         return 1
     fi
 
     log "Docker quota: ${mem_quota} KB (${mem_percent}%)"
 
     # Can fail while Docker is running, if its containers already use more than a lower limit and can't give it back
-    if ! echo "${mem_quota}K" > /sys/fs/cgroup/memory/docker/memory.limit_in_bytes; then
-        log "Could not set the memory quota (in use: $(cat /sys/fs/cgroup/memory/docker/memory.usage_in_bytes) bytes)"
-
+    if ! (echo "${mem_quota}K" > "${docker_group}/memory.limit_in_bytes"); then
+        log "Could not set the memory quota (in use: $(cat "${docker_group}/memory.usage_in_bytes" 2>/dev/null) bytes)"
         return 1
     fi
-    # Docker and all containers use the same memory limit
-    echo 1 > /sys/fs/cgroup/memory/docker/memory.use_hierarchy 2>/dev/null
-    log "Set memory quota for docker: $(cat /sys/fs/cgroup/memory/docker/memory.limit_in_bytes)"
+    # Child container memory must count against the parent limit.
+    if [ -f "${docker_group}/memory.use_hierarchy" ] &&
+       [ "$(cat "${docker_group}/memory.use_hierarchy")" != 1 ]; then
+        if ! (echo 1 > "${docker_group}/memory.use_hierarchy"); then
+            log 'ERROR: cannot enable hierarchical Docker memory accounting'
+            return 1
+        fi
+    fi
+    log "Set memory quota for docker: $(cat "${docker_group}/memory.limit_in_bytes")"
 }
 
 case $1 in
