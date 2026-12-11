@@ -64,10 +64,13 @@ jobs:
               options+=(--main)
           fi
 
+          # This EX4100 fork validates only Docker in pull requests.
+          # Manual builds default to Docker; explicitly pass "all" for the full catalogue.
+          # Main pushes retain the upstream change-based release planner.
           case "${EVENT}" in
-              pull_request) options+=(--base "${PR_BASE}") ;;
+              pull_request) options+=(--apps docker) ;;
               push) options+=(--base "${PUSH_BEFORE}") ;;
-              *) [ -n "${APPS}" ] && options+=(--apps "${APPS}") ;;
+              *) options+=(--apps "${APPS:-docker}") ;;
           esac
 
           python3 ci/plan.py "${options[@]}"
