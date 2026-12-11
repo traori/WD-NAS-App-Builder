@@ -75,3 +75,40 @@ From the project root directory:
 The WD bin files will be created in `packages/docker/`. The Docker Compose version is set in `build.sh` and the Portainer version in `start.sh`.
 
 If you don't have docker installed, see the [guide](../../docker/README.md) in the `docker` directory. If you're on Windows 10 or 11, see the [Windows guide](../../docker/WINDOWS.md) for WSL / docker installation.
+
+## EX4100 and combined cgroup-v1 mounts (packaging revision -2)
+
+On the EX4100, the `cpu,memory` controllers may share the existing mount
+`/sys/fs/cgroup`, with no `/sys/fs/cgroup/memory` directory. Docker's
+startup now detects the cgroup-v1 memory controller in `/proc/self/mounts`
+and checks its control files. Both combined and separated memory mounts
+are supported. The WD firmware's system mounts are not unmounted.
+
+Only the `docker` child memory group gets a memory quota. If the limit
+or assignment to the cgroup cannot be established, the daemon does not
+start. If the memory controller is missing altogether, `cgroupfs-mount`
+is attempted, and success is judged by the actual mount state even if
+the helper reports an error.
+
+A 2-GiB EX4100 can start with 33% RAM cap: write `33` to the persistent
+`_docker/memory_limit` file before app startup or select 33% on the
+management page. This is a maximum, not a reservation. The existing
+`_docker` directory and its data must be preserved.
+
+For first commissioning, create the marker file `_docker/skip_portainer`
+before installing the revised app. The app will start only Docker and
+skip automatic Portainer creation. Once dockerd has been verified,
+remove **only that marker** and restart the app to create Portainer.
+
+**Network isolation warning:** ARM models have no bundled `iptable_raw`
+module. When the kernel's raw iptables table is unavailable,
+`DOCKER_INSECURE_NO_IPTABLES_RAW=1` disables Docker's direct-access
+filtering. Unpublished container ports may be accessible from networks
+with a route to the Docker subnet. Verify firewall and routing isolation
+independently; do not expose sensitive containers to untrusted networks.
+
+ARM models also lack a bundled `overlay` module, so containerd's
+`native` snapshotter may be used, consuming extra disk space.
+Kernel `devices`, `pids`, namespaces and other iptables capabilities
+still require verification on real EX4100 hardware. This fix has not
+been hardware-tested. No firmware, RAID or boot changes are needed.
