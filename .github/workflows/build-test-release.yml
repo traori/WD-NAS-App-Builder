@@ -120,10 +120,22 @@ jobs:
           export TMPDIR="${RUNNER_TEMP}/tmp"
           bash ci/job.sh app "${APP}" "${MODE}" "${SUITE}"
 
-      # Preserve preview APKGs on pull requests and manually triggered non-main builds.
-      # No Store or release publication; preview artifacts expire after 7 days.
+      # In this EX4100 fork, publish only the installable .bin from preview builds.
+      # Full internal package builds and lifecycle tests remain intact (they need an amd64 test bundle).
+      # The matching filename is checked; an absent EX4100 package fails the upload rather than silently succeeding.
+      - name: Keep the EX4100 Docker BIN (preview)
+        if: success() && matrix.app == 'docker' && matrix.mode == 'build' && github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: docker-WDMyCloudEX4100-bin
+          path: dist/docker/docker_*_WDMyCloudEX4100.bin
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      # Preserve the upstream release files on main and normal preview files for other apps.
       - name: Keep the packages (released on main; for testing on a NAS otherwise)
-        if: success() && matrix.mode == 'build' && (vars.RELEASES == 'on' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'))
+        if: success() && matrix.mode == 'build' && (vars.RELEASES == 'on' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && (matrix.app != 'docker' || github.ref == 'refs/heads/main')
         uses: actions/upload-artifact@v7.0.2
         with:
           name: release-${{ matrix.app }}
