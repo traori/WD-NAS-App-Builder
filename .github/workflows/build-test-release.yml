@@ -117,8 +117,10 @@ jobs:
           export TMPDIR="${RUNNER_TEMP}/tmp"
           bash ci/job.sh app "${APP}" "${MODE}" "${SUITE}"
 
+      # Preserve preview APKGs on pull requests even when publishing/releases are disabled.
+      # This cannot publish to the Store or main; artifacts expire after 7 days.
       - name: Keep the packages (released on main; for testing on a NAS otherwise)
-        if: success() && matrix.mode == 'build' && vars.RELEASES == 'on'
+        if: success() && matrix.mode == 'build' && (vars.RELEASES == 'on' || github.event_name == 'pull_request')
         uses: actions/upload-artifact@v7.0.2
         with:
           name: release-${{ matrix.app }}
