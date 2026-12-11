@@ -71,8 +71,8 @@ class CgroupTest(unittest.TestCase):
         start = function(self.source, 'docker_start')
         self.assertIn('set_docker_cgroup ||', start)
         self.assertIn('|| exit 1; shift; exec', start)
-        self.assertIn('echo "$" > "$1/tasks"', start)
-        self.assertNotIn('echo "$" > "$1/tasks"', start)
+        self.assertIn('read -r pid rest < /proc/self/stat || exit 1', start)
+        self.assertIn('echo "$pid" > "$1/tasks"', start)
 
 if __name__ == '__main__':
     unittest.main()
