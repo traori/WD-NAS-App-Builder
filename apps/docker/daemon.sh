@@ -81,6 +81,54 @@ ensure_memory_cgroup_mount() {
     log "Using memory cgroup: ${CGROUP_MEMORY_MOUNT}"
 }
 
+# Docker 29 needs the devices cgroup v1 controller, even on a NAS where
+# firmware has mounted only the combined cpu,memory hierarchy.
+# Find an existing mount anywhere before making a new one.
+devices_cgroup_mount() {
+    awk '$3 == "cgroup" {
+        n = split($4, options, ",")
+        for (i = 1; i <= n; i++) {
+            if (options[i] == "devices") {
+                print $2
+                break
+            }
+        }
+    }' /proc/self/mounts | while IFS= read -r candidate; do
+        if [ -f "${candidate}/devices.list" ]; then
+            printf '%s\n' "${candidate}"
+            break
+        fi
+    done
+}
+
+ensure_devices_cgroup_mount() {
+    existing_devices_mount="$(devices_cgroup_mount)"
+    if [ -n "${existing_devices_mount}" ]; then
+        log "Using existing devices cgroup: ${existing_devices_mount}"
+        return 0
+    fi
+
+    # /sys/fs/cgroup is a read-only cgroup mount on the EX4100. Never
+    # attempt to remount or unmount it. /run is tmpfs and available at boot.
+    devices_mount=/run/docker-cgroups/devices
+    if ! mkdir -p "${devices_mount}"; then
+        log "ERROR: cannot create devices cgroup mount directory: ${devices_mount}"
+        return 1
+    fi
+
+    log "Mounting devices cgroup at ${devices_mount}"
+    if ! mount -t cgroup -o devices cgroup "${devices_mount}"; then
+        log 'ERROR: failed to mount devices cgroup'
+        return 1
+    fi
+    existing_devices_mount="$(devices_cgroup_mount)"
+    if [ -z "${existing_devices_mount}" ]; then
+        log 'ERROR: devices cgroup mount missing after mount attempt'
+        return 1
+    fi
+    log "Using devices cgroup: ${existing_devices_mount}"
+}
+
 is_docker_setup() {
     if [ "$(readlink /var/lib/docker)" = "${DOCKER_ROOT}" ] && [ -n "$(memory_cgroup_mount)" ]; then
         log 'Docker is setup'
@@ -275,6 +323,10 @@ docker_start() {
     }
     CGROUP_MEMORY_MOUNT="$(memory_cgroup_mount)"
     [ -n "${CGROUP_MEMORY_MOUNT}" ] || return 1
+
+    # Ensure this on every daemon start, including when setup was already done.
+    # The /run mount is lost on NAS reboot; never change WD's root cgroup.
+    ensure_devices_cgroup_mount || return 1
 
     # Docker 28+ uses the iptables "raw" table to stop other machines reaching container ports that aren't published.
     # Without it (no iptable_raw module) containers can't start at all, so fall back to running without those rules
