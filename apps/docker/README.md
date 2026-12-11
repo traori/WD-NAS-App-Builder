@@ -76,7 +76,7 @@ The WD bin files will be created in `packages/docker/`. The Docker Compose versi
 
 If you don't have docker installed, see the [guide](../../docker/README.md) in the `docker` directory. If you're on Windows 10 or 11, see the [Windows guide](../../docker/WINDOWS.md) for WSL / docker installation.
 
-## EX4100 and combined cgroup-v1 mounts (packaging revision -2)
+## EX4100 and combined cgroup-v1 mounts (packaging revision -3)
 
 On the EX4100, the `cpu,memory` controllers may share the existing mount
 `/sys/fs/cgroup`, with no `/sys/fs/cgroup/memory` directory. Docker's
@@ -112,3 +112,18 @@ ARM models also lack a bundled `overlay` module, so containerd's
 Kernel `devices`, `pids`, namespaces and other iptables capabilities
 still require verification on real EX4100 hardware. This fix has not
 been hardware-tested. No firmware, RAID or boot changes are needed.
+
+### Devices controller on EX4100
+
+The WD EX4100 firmware exposes the `devices` cgroup-v1 controller but does
+not mount it. Docker 29 fails with `Devices cgroup isn't mounted` despite a
+working memory controller. On **each daemon startup**, the app now checks
+`/proc/self/mounts` for an existing devices-controller cgroup. If absent,
+it mounts only `devices` under `/run/docker-cgroups/devices`, preserving
+WD's combined CPU/memory mount under `/sys/fs/cgroup`. Failure to mount
+returns an error rather than launching a daemon missing required isolation.
+The mount under `/run` is temporary and recreated after reboot.
+
+This change was derived from real EX4100 hardware testing: a manual devices
+mount allowed Docker Engine 29.10.1 to start and respond on its Unix socket.
+Container execution and firewall isolation still require separate testing.
