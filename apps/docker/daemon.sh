@@ -303,7 +303,7 @@ docker_start() {
     # Join the memory cgroup before starting the daemon, so that containerd and all containers are limited too
     log "Starting dockerd (log: ${DOCKER_LOG})"
     # Do not start an unlimited daemon if cgroup assignment fails.
-    sh -c 'echo "$" > "$1/tasks" || exit 1; shift; exec "$@"' sh \
+    sh -c 'read -r pid rest < /proc/self/stat || exit 1; echo "$pid" > "$1/tasks" || exit 1; shift; exec "$@"' sh \
         "${CGROUP_MEMORY_MOUNT}/docker" "${DOCKERD}" --ip-masq=true \
         --config-file "${DOCKER_CONFIG_FILE}" >> "${DOCKER_LOG}" 2>&1 &
     pid=$!
