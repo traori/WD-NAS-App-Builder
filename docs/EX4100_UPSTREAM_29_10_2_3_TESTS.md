@@ -39,10 +39,23 @@ Preflight code inspection of installed `/mnt/HD/HD_a2/Nas_Prog/docker/daemon.sh`
 
 **Conclusion:** Normal official daemon stop/start and Portainer's `unless-stopped` restart have been successfully validated once, while preserving the original WD mount in the host view. This does **not** substitute for a full NAS reboot, prove security isolation, or guarantee absence of all kernel-cgroup side effects.
 
+## Test 3 – full NAS reboot and unattended startup: PASS (13:01 CET)
+
+The operator initiated a normal, complete WD OS5 NAS restart without any manual Docker repair/start commands afterwards. At **2026-12-12 13:01:02 CET**, SSH checks reported:
+- NAS uptime **5 minutes**, confirming a recent reboot.
+- `docker info`: `Version=29.10.2 Storage=native Cgroup=cgroupfs CgroupVersion=1`.
+- Portainer: `State=running Restart=unless-stopped`; `docker ps -a` showed `Up 2 minutes` and preserved localhost HTTPS published port `127.0.0.1:19443->9443/tcp`.
+- Old unrelated container `portainer-before-2455` remained stopped and was not changed.
+- Host PID 1 namespace `mnt:[4026531840]`; new dockerd PID **7681** and containerd PID **7840** both in private namespace `mnt:[4026532256]`.
+- Host cgroup mount still `cgroup /sys/fs/cgroup cgroup rw,relatime,cpu,memory 0 0`.
+- SSH test exit code **0**.
+
+**Conclusion:** Unmodified upstream Docker application 29.10.2-3 autostarts after a full reboot on EX4100, recreates the private mount namespace while preserving the original WD host mount, and auto-restores Portainer through its `unless-stopped` policy. This is one successful reboot test, not yet a long-term reliability or network-isolation guarantee.
+
 ## Remaining checks
 
 1. **DONE:** HTTP port published and verified with HTTP 200 on NAS loopback.
 2. **DONE:** Official Docker stop/start; host cgroup mount retained; Portainer auto-start after daemon restart.
-3. **OPEN:** Full NAS reboot, unattended Docker app startup, and Portainer auto-start.
+3. **DONE:** Full NAS reboot, unattended Docker app startup, and Portainer auto-start.
 4. **OPEN:** Nginx integration, LAN-facing access and unpublished-port isolation considerations.
 5. **OPEN:** Report sanitized upstream validation results to Paul after review.
