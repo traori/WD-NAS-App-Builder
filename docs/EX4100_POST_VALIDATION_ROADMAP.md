@@ -86,3 +86,27 @@ The owner reported the following values from the actual WD OS5 Docker management
 **Result: PASS for read-only dashboard status, version, storage driver, kernel module and memory display.** The 0.0 GB container usage is consistent with the earlier ~42.9 MiB estimate rounded to one decimal place in GB, so does not by itself indicate a bug. The user's display confirms the dashboard is reading data without new namespace-controller errors.
 
 **Next stage:** change the memory limit through the UI to a modestly higher available option (only with no containers running), verify the persisted percent and effective cgroup bytes, then restore 33%. The exact supported dropdown values should be read from the UI; do not assume 40% is offered.
+
+## Stage 2 — live memory limit change verified (2026-12-12 10:17 CET)
+
+The owner selected **50%** through the WD OS5 Docker management UI (from the previous 33%). The UI immediately reported:
+
+```text
+Status: Running
+Version: 29.10.2
+Image storage: containerd, native
+Memory: up to 1.0 GB of the NAS's 2.0 GB (50%) - containers use 0.0 GB, 1.2 GB free in the NAS
+```
+
+The independent NAS SSH readback returned:
+
+```text
+_docker/memory_limit: 50
+/sys/fs/cgroup/memory/docker/memory.limit_in_bytes: 1067057152
+Docker: Version=29.10.2 Driver=native
+Overall SSH exit code: 0
+```
+
+**Result: PASS for live dashboard memory setting -> persisted percent -> effective private cgroup memory limit.** No Docker/NAS restart was required. The only `failed` message found was an earlier `exportfs` module load warning from 10:07:57, unrelated to the 10:17 change.
+
+**Next:** restore the baseline **33%** using the same UI and read back `memory_limit=33` plus `memory.limit_in_bytes=704249856`. Until confirmed, the live NAS is configured at 50%; this is a temporary test setting, not a new permanent default.
