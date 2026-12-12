@@ -417,3 +417,13 @@ The owner stopped the running `portainer` 2.45.2 container, archived all files i
 **Backup caution:** An archive listing check confirms basic integrity, not a fully tested restore. Keep this archive **only on the private NAS**, not in public GitHub or diagnostics. If upgrading Portainer to 2.45.5, retain the previous image and preserve the original database volume for potential rollback, which may require restoring this exact pre-update backup after stopping the newer version. An old binary should not be used directly on a database already migrated by a new binary.
 
 Next: controlled stop/recreate on 2.45.5 with `127.0.0.1:19443:9443`, socket bind and the same persistent `portainer_data`. Confirm HTTP 200, environment inventory, and version; keep EX4100 startup skip in WD app.
+
+## Stage 6g — Portainer CE 2.45.5 upgrade and loopback HTTPS PASS (2026-12-12 11:19 CET)
+
+After a private, verified, offline-of-process backup of `portainer_data`, the owner stopped the running 2.45.2 container, renamed it `portainer-before-2455`, and created a new `portainer` container using `portainer/portainer-ce:2.45.5` (pre-pulled and verified as linux/arm/v7). The new container reuses **the existing `portainer_data` named volume**, Docker socket, `--security-opt no-new-privileges:true`, `--restart no`, and only HTTPS port mapping `127.0.0.1:19443:9443`; ports 8000 and 9000 were not host-published.
+
+Readiness checks: first NAS-local HTTPS probe gave HTTP 000 during startup, second gave **HTTP 200**. Docker reports the new container **running**, published port mapping exactly as intended, measured memory use **13.78 MiB** and CPU **0.00%** at the sampled instant; SSH command exit code **0**. The preserved old container was stopped and displayed `Exited (2)` (reason not yet investigated), with original 2.45.2 image intact. The tested backup remains available privately.
+
+**Next checks:** verify that Portainer login and the local Docker 29.10.2 environment still work through the existing Windows SSH tunnel, inspect any 2.45.5 migration/startup errors if necessary, and decide a durable restart strategy that does not publish unrestricted LAN ports. Do not remove the backup, old container/image, or `skip_portainer` until migration and persistence/restart tests pass. Portainer database upgrades may require restore of the pre-upgrade backup before rollback to 2.45.2.
+
+Privacy: exclude LAN addresses, account identities, private setup tokens and full container IDs.
