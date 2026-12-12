@@ -1,10 +1,11 @@
 #!/bin/sh
-# EX4100 cgroup v1 mount namespace lifecycle. No WD host cgroup unmount.
+# EX4100 cgroup v1 mount namespace prototype. DO NOT DEPLOY before lifecycle tests.\n# No WD host cgroup unmount.
 set -eu
 APP="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$APP")/_docker"
 RUN=/run/ex4100-docker
 PIDFILE="$RUN/keeper.pid"
+NSFILE="$RUN/keeper.mntns"
 BB="$(command -v busybox)"
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') ex4100-runtime $*" >> /tmp/debug_apkg; }
 fail() { log "ERROR: $*"; echo "ERROR: $*" >&2; exit 1; }
@@ -16,12 +17,15 @@ keeper_pid() {
     [ -d "/proc/$k" ] || return 1
     # Verify live process identity and separate namespace (PID files can become stale).
     [ "$(readlink "/proc/$k/ns/mnt" 2>/dev/null)" != "$(host_ns)" ] || return 1
-    tr '\000' ' ' < "/proc/$k/cmdline" | grep -q 'ex4100-keeper'
+    [ -s "$NSFILE" ] || return 1
+    [ "$(readlink "/proc/$k/ns/mnt" 2>/dev/null)" = "$(cat "$NSFILE" 2>/dev/null)" ] || return 1
+    # The launcher execs BusyBox sleep; the ex4100-keeper argument disappears.
+    [ "$(tr '\000' ' ' < "/proc/$k/cmdline")" = "sleep 2147483647 " ] || return 1
     echo "$k"
 }
 inside() {
     k="$(keeper_pid)" || fail 'Docker namespace not active'
-    "$BB" nsenter -t "$k" -m -- "$@"
+    "$BB" nsenter -t "$k" -m "$@"
 }
 prepare() {
     mount --make-rprivate / || exit 1
@@ -41,12 +45,15 @@ prepare() {
 }
 start_keeper() {
     if keeper_pid >/dev/null 2>&1; then return 0; fi
-    [ ! -e "$PIDFILE" ] || fail 'stale keeper pid file; inspect before retrying'
+    [ ! -e "$PIDFILE" ] && [ ! -e "$NSFILE" ] || fail 'stale keeper state; inspect before retrying'
     "$BB" unshare -m "$0" ex4100-keeper >> "$ROOT/namespace.log" 2>&1 &
     k=$!
     echo "$k" > "$PIDFILE"
     sleep 2
-    keeper_pid >/dev/null 2>&1 || fail "keeper failed; inspect $ROOT/namespace.log"
+    ns="$(readlink "/proc/$k/ns/mnt" 2>/dev/null || true)"
+    [ -n "$ns" ] && [ "$ns" != "$(host_ns)" ] || fail "keeper failed; inspect $ROOT/namespace.log"
+    printf '%s\\n' "$ns" > "$NSFILE"
+    keeper_pid >/dev/null 2>&1 || fail "keeper identity mismatch; inspect $ROOT/namespace.log"
 }
 stop_keeper() {
     k="$(keeper_pid)" || return 0
@@ -59,7 +66,7 @@ stop_keeper() {
     done
     # A zombie keeper can still have /proc entry but no mount namespace.
     [ ! -e "/proc/$k/ns/mnt" ] || return 1
-    rm -f "$PIDFILE"
+    rm -f "$PIDFILE" "$NSFILE"
 }
 case "${1:-}" in
     ex4100-keeper)
