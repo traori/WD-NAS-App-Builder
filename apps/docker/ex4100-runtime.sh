@@ -1,5 +1,6 @@
 #!/bin/sh
-# EX4100 cgroup v1 mount namespace prototype. DO NOT DEPLOY before lifecycle tests.\n# No WD host cgroup unmount.
+# EX4100 cgroup v1 mount namespace prototype. DO NOT DEPLOY before lifecycle tests.
+# No WD host cgroup unmount.
 set -eu
 APP="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$APP")/_docker"
@@ -26,7 +27,7 @@ keeper_pid() {
 inside() {
     k="$(keeper_pid)" || fail 'Docker namespace not active'
     # BusyBox -m accepts an optional FILE. -- separates the command from options.
-    "$BB" nsenter -t "$k" -m -- "$@"
+    "$BB" nsenter -t "$k" -m -- /bin/sh -c 'export EX4100_PRIVATE_NS=1; exec "$@"' sh "$@"
 }
 prepare() {
     mount --make-rprivate / || exit 1
