@@ -24,3 +24,7 @@ Determine whether the official Ubuntu 26.04 container image provides `linux/arm/
 ## Strict boundaries
 
 Never change the NAS kernel, cgroups, Docker package, Portainer, Nginx, other containers, volumes or host settings. No privileged containers, published ports, bind mounts or blanket cleanups. Do not assume official `armhf` distribution packages imply an official `linux/arm/v7` Docker Hub image. Preserve raw user test output and distinguish upstream third-party claims from measured WD EX4100 observations.
+
+## Test 12 result — 2026-12-12 14:50 local
+
+Read-only `docker manifest inspect ubuntu:26.04` returned an OCI image index with an official **linux/arm/v7** entry. ARMv7 platform manifest digest: `sha256:6d35431a23b103bf7aa2ff7c6da0291e4a3d622c575ab24a08b7620dcd5a8012`. No layer downloaded and no container executed. Next: explicitly pull the ARMv7 image, then inspect ELF without running it. 32 KiB runtime compatibility remains unverified.
