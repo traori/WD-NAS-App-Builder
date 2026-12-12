@@ -174,3 +174,25 @@ On branch `fix/ex4100-cgroup-v1` the packaging now contains these changes:
 **Status: code integration committed, NOT tested on hardware and NOT yet approved for installation.** The private keeper and cgroup remount lifecycle requires a real NAS test, as do Docker 29.10.2 start, isolated `hello-world --network none`, stop, repeated boot and safe shutdown. Source-level shell checks and an Actions build do not establish host safety. Production WD app upgrade and persistent data migration must not proceed before validating update behavior and backup/recovery steps. The NAS has no internet access; deliver package via a connected Windows PC and WD's LAN interface.
 
 The previous report of a failed NAS wget is therefore expected in this environment; the intended download endpoint is the **connected PC**, never the NAS.
+
+## EX4100 installed package and hardware acceptance tests — 2026-12-12
+
+The owner installed GitHub-built WD app **Docker 29.10.2-4** (preview build from this branch) directly over the existing installation, keeping `_docker` data.
+
+### Confirmed on real hardware
+
+- At **09:58**, WD app install/start succeeded automatically: keeper PID 9062, dockerd PID 9273, containerd PID 9301. Docker info: 29.10.2, native storage, cgroupfs, cgroup v1. Host namespace `mnt:[4026531840]`; keeper namespace `mnt:[4026532257]`; host cgroup mounts preserved.
+- At **09:59**, offline `docker run --rm --pull=never --network none --platform linux/arm/v7 hello-world` returned exit **0**, reporting "Hello from Docker!". The image was already present and **no pull** occurred.
+- At **10:00**, `/bin/sh docker/stop.sh docker` returned exit **0**. Docker daemon, managed containerd and keeper exited; keeper state files were removed. The host cgroup mounts were preserved.
+- At **10:01–10:02**, `/bin/sh docker/start.sh docker` returned exit **0**, created new keeper PID 18239, dockerd PID 18363 and containerd PID 18383; Docker info was correct and the same offline `hello-world` test returned exit **0**.
+- The NAS then underwent a normal WD OS5 reboot. At **10:08**, uptime reported three minutes and Docker had **automatically started on boot**: keeper PID 7131, dockerd PID 7758, containerd PID 7779. Docker info: version 29.10.2, native storage, cgroupfs, cgroup v1, exit **0**. Host `mnt:[4026531840]`, keeper `mnt:[4026532256]`.
+- After reboot, the host only listed its firmware combined `cpu,memory` cgroup mount at `/sys/fs/cgroup`, not the pre-reboot `/run/docker-cgroups/devices` mount. Docker boot nevertheless succeeded with an internal devices controller. No host cgroup replacement was observed.
+- Auto-creation/start of Portainer was deliberately skipped.
+
+### Remaining limitations
+
+- The post-reboot `hello-world` container execution has not yet been rerun; check it offline.
+- Shutdown with running/restarting containers, repeated concurrent app transitions, stale PID handling, and full dashboard memory behavior remain unverified.
+- Lack of `iptable_raw` triggers `DOCKER_INSECURE_NO_IPTABLES_RAW`: do **not** treat Docker bridge networking or unpublished container ports as secure.
+- There were repeated `ex4100-runtime ERROR: Docker namespace not active` messages during periodic management checks while Docker was intentionally stopped. Reduce this log noise in a later revision, not this accepted test package.
+- Optional kernel module `exportfs` failed to load; Docker ran successfully nonetheless.
