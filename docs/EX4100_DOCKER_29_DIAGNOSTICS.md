@@ -262,6 +262,13 @@ cgroup /run/docker-cgroups/devices cgroup rw,relatime,devices 0 0
 
 **Next hypothesis to test, not yet proven:** A file lock or other original-path-specific contention on \`_docker/containerd/daemon/io.containerd.metadata.v1.bolt/meta.db\` might explain why the original managed process waits for BoltDB while independently copied data starts quickly. Check \`/proc/locks\` and open file descriptors before considering any modifications to production metadata.
 
+
+## 8e. Follow-up: no idle lock on original metadata file (09:02)
+
+At 09:02, the original \`meta.db\` had inode \`9797690\` on the NAS's ext4 filesystem. A read-only /proc/locks scan did **not** show a lock matching this inode; \`fuser\` produced no output; neither dockerd nor containerd was running. Other locks existed but none on the tested DB inode.
+
+**Conclusion:** No lock on that file was observed **at rest**; this neither proves nor excludes transient lock contention *during* managed containerd startup. No metadata was changed.
+
 ## 9. Remaining tasks — not yet performed
 
 1. Reproduce the managed containerd startup on a **copy** of the existing metadata with separate root/state/socket, while keeping the managed containerd configuration matched. Compare it to a clean root under the **same configuration**. Do not modify original metadata.
