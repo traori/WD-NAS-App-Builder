@@ -84,6 +84,11 @@ Setup: Pi-hole local DNS at `192.168.178.32` resolves `nas.home.arpa`, `portaine
 
 **Remaining verification:** Open Portainer in a browser to confirm login, API/WebSocket behavior and historical data; assess security from the lack of ARM `iptable_raw` (loopback bind is not proof of isolation against direct container-IP access). Do not remove backup container yet. No WAN port forwarding. The upstream Nginx own-certificate/domain UX and 32-byte bucket issue are candidates to report to Paul, without presenting the latter as a universal bug for all hostnames.
 
+
+## Test 4.3 – Firefox trust and Portainer browser access: PASS (2026-12-12)
+
+The operator confirmed the Portainer URL `https://portainer.nas.home.arpa` **works in Firefox** after importing the local mkcert root CA certificate (`rootCA.pem`) into Firefox's trusted certificate authorities. This confirms usable browser HTTPS access through Nginx to Portainer in the local network. The root CA private key was not transferred. The precise state of Portainer data/login settings was not independently audited in this check.
+
 ## Remaining checks
 
 1. **DONE:** HTTP port published and verified with HTTP 200 on NAS loopback.
@@ -91,6 +96,6 @@ Setup: Pi-hole local DNS at `192.168.178.32` resolves `nas.home.arpa`, `portaine
 3. **DONE:** Full NAS reboot, unattended Docker app startup, and Portainer auto-start.
 4. **DONE:** Nginx 1.30.9 installed, running on 443; custom LAN TLS and virtual hosts provisioned.
 5. **DONE:** Portainer HTTP endpoint on 127.0.0.1:9000 responds and Nginx HTTPS reverse proxy returns 200.
-6. **OPEN:** Browser login/session, Firefox certificate trust, persistent Portainer data and reverse proxy behavior.
+6. **DONE:** Firefox certificate trust and browser reachability through HTTPS reverse proxy. **OPEN:** Detailed Portainer data/session persistence audit.
 7. **OPEN:** ARM iptable_raw / unpublished-port network isolation.
 8. **OPEN:** Report sanitized upstream validation results and targeted Nginx observations to Paul after review.
