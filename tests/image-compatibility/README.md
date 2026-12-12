@@ -20,3 +20,13 @@ Streaming-Version 0.2 wurde mit kuenstlichem OCI-Archiv und zwei Layern lokal ge
 - QNAP-Web-Base (Ubuntu 22.04.5): Shell und `nginx -v` erfolgreich, Exit 0; HTTP-Server nicht geprueft.
 
 Keine Docker-TCP-API aktivieren. Vor einem produktiven Einsatz ist ein isolierter Laufzeittest erforderlich.
+
+## WD EX4100 hardware validation: Test 19 (2026-12-12 15:38)
+
+Streaming checker from fixed commit `1dce8ff1f63b08be14472c4e161dbe28081e1ef5` was downloaded and executed via Python 3.9.2:
+
+```sh
+python3 /tmp/ex4100_check_image_v02.py alpine:3.25 --page-size 32768 --limit 0
+```
+
+Observed OCI `layers_examined=1`, `elf_files=17`, `elf32_arm=17`, `small_alignment_only=6`, `incongruent=11`, exit code **0**, and the v0.2 text `No full-image temporary file used`. This confirms actual use of the streaming implementation on EX4100. `--limit 0` hides detailed offending-file records but retains counts. The previous Test 18 used an older script and should not be cited as streaming validation. Next: test `ubuntu:26.04` with the same fixed checker and compare ELF counts.
