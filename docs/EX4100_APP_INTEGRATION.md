@@ -42,3 +42,18 @@ echo '=== Docker state ==='
 ```
 
 Status: source prototype documented in branch; no production package or automatic WD app activation has been tested. Stop here until the inspection and process-model audit are complete.
+
+
+## Hardware inspection result — 2026-12-12 09:09:20 CET
+
+The NAS owner ran the read-only inspection over SSH, exit code 0:
+
+- Model `WDMyCloudEX4100`, ARMv7, kernel `4.14.22-armada-18.09.3`.
+- BusyBox 1.30.1 reports applets `unshare`, `nsenter`, `sleep` (exact options not yet validated).
+- Host namespace and PID 1 both `mnt:[4026531840]`.
+- Host mounts preserved: `cpu,memory` at `/sys/fs/cgroup`, devices at `/run/docker-cgroups/devices`.
+- No dockerd, containerd or runc processes were shown.
+- Installed `daemon.json` already contains both `"containerd-snapshotter": true` and `"storage-driver": "native"`.
+- Persistent `_docker` directory exists; existing data untouched.
+
+**Review finding:** the initial prototype's keeper `exec busybox sleep ...` does not retain an `ex4100-keeper` command-line marker; the current `keeper_pid` identity check therefore cannot validate it. Do not execute or package the prototype until fixed and tested. Another hazard is that the current daemon stop scans all containerd processes; it must not kill unrelated services. Continue with read-only BusyBox command-syntax and available process/mount identity checks before any WD app activation.
