@@ -241,6 +241,27 @@ cgroup /run/docker-cgroups/devices cgroup rw,relatime,devices 0 0
 
 This confirms **the corrected private cgroup mount layout by itself does not reproduce the managed containerd startup timeout**, and WD's mount layout survived this test. The next comparison is the app's ~33% memory cgroup and Docker's managed launch/socket paths. No successful container run yet.
 
+
+## 8d. Follow-up: copied-data containerd boots inside 33% memory cgroup (09:00)
+
+In a private mount namespace, a temporary combined cpu/memory cgroup was created at \`/sys/fs/cgroup/memory/ex4100-cdtest-<pid>\`. Its memory.limit_in_bytes was set to **704249856 bytes**, the same quota reported by the official Docker app. A shell joined that cgroup by writing its PID to cgroup.procs, and exec'd containerd 2.4.3 with the fully copied test data and isolated socket/configuration.
+
+~~~text
+=== SPEICHERLIMIT ===
+704249856
+=== PROZESSSTATUS ===
+ERGEBNIS: containerd läuft
+2026-12-12T09:00:52.368313677+01:00 level=info msg="containerd successfully booted in 0.039420s"
+=== CGROUP AUFRAEUMEN ===
+=== WD-ORIGINALMOUNTS ===
+cgroup /sys/fs/cgroup cgroup rw,relatime,cpu,memory 0 0
+cgroup /run/docker-cgroups/devices cgroup rw,relatime,devices 0 0
+~~~
+
+**Interpretation:** The 33% limit alone is insufficient to reproduce the managed-containerd timeout. The test cgroup was removed, and the host mounts were confirmed intact. This is not a Docker container-execution success.
+
+**Next hypothesis to test, not yet proven:** A file lock or other original-path-specific contention on \`_docker/containerd/daemon/io.containerd.metadata.v1.bolt/meta.db\` might explain why the original managed process waits for BoltDB while independently copied data starts quickly. Check \`/proc/locks\` and open file descriptors before considering any modifications to production metadata.
+
 ## 9. Remaining tasks — not yet performed
 
 1. Reproduce the managed containerd startup on a **copy** of the existing metadata with separate root/state/socket, while keeping the managed containerd configuration matched. Compare it to a clean root under the **same configuration**. Do not modify original metadata.
