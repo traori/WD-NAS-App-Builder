@@ -92,3 +92,14 @@ LIBACL_LOADED
 ```
 
 **Important:** Exit code was 0 **only because the loader explicitly ignored the preload**, and `/bin/sh` then ran without libacl. This is **confirmed runtime load rejection**, not success; earlier ELF audit Test 20 correctly flagged this library as 32-KiB incongruent. No SIGSEGV occurred in this test. File metadata: size 21824 bytes, mtime May 2, 2024, as reported by `ls -l`. Ubuntu 26.04 core shell/glibc remains verified to execute, but any package depending on libacl may fail to start or function. Next examine libacl dependencies/use cases, and avoid declaring the entire Ubuntu image 32-KiB compatible.
+
+## Test 22 — libacl dependency impact on Ubuntu 26.04 (2026-12-12 15:42 local)
+
+Read-only isolated `ubuntu:26.04` container on WD EX4100, `linux/arm/v7`, 32768-byte kernel pages:
+
+- `dpkg -S /usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302` identified `libacl1:armhf`.
+- Direct `ldd` on library reported `not a dynamic executable` (not proof library is static; use loader on linked executable instead).
+- `ldd /usr/bin/cp`, `/usr/bin/mv` and `/usr/bin/tar` all reported `error while loading shared libraries: libacl.so.1: ELF load command address/offset not page-aligned`.
+- `ldd /usr/bin/ls`, `/usr/bin/bash`, `/usr/bin/dash` did not show libacl-related errors (filtered output; not evidence of exhaustive execution testing).
+
+**Impact:** important core utilities depending on libacl cannot load as distributed on the NAS's 32-KiB kernel. This is a material obstacle to using unmodified Ubuntu 26.04 as an application base, despite successful basic shell/glibc Test 15 and 683/684 ELF program files with no detectable alignment incongruence in Test 20. The specific library is a candidate for replacement with a compatible ARMv7 build; do not conclude that replacing only this file makes arbitrary workloads safe. Next: examine a known working Ubuntu 22.04 ARMv7 libacl as a potential reference, using non-mutating image inspection before designing a controlled compatibility experiment.
