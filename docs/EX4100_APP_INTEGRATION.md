@@ -158,3 +158,19 @@ Workflow via browser: GitHub repository -> Actions -> `build-test-release` -> Ru
 The fork now targets `apps/docker/apkg.rc` version **29.10.2-4 (experimental EX4100 packaging revision)** rather than 29.10.1-3. The existing build helper derives Docker's upstream version by removing the numeric packaging suffix, so it will fetch official Docker **29.10.2** static ARMv7/armhf binaries. The NAS already has an official 29.10.2 installation with a confirmed local `hello-world` run under the corrected private namespace; no downgrade or clean installation is necessary.
 
 **Do not install this branch package yet.** The app's WD start/stop hooks do not invoke the namespace controller, and the prototype is not yet a tested/reliable lifecycle integration. The existing installed `daemon.json` already contains `"storage-driver": "native"`, but the repository's `apps/docker/daemon.json` does not yet include it. Preserve Docker metadata and volumes under `_docker`. Next development steps are model-specific config, safe app lifecycle wiring, testing, then a GitHub Actions `.bin` for offline deployment.
+
+## EX4100 app integration source landed (experimental, 2026-12-12)
+
+On branch `fix/ex4100-cgroup-v1` the packaging now contains these changes:
+
+- `start.sh` detects `WDMyCloudEX4100`, invokes `ex4100-runtime.sh start`, and **fails closed** if namespace launch fails. It does not enter the previous direct `daemon.sh` host path.
+- `stop.sh` detects EX4100 and delegates shutdown to the namespace controller, again without host fallback.
+- `daemon.sh` refuses to run on EX4100 without the controller marker and an actual non-host mount namespace containing devices and memory cgroups. Other WD models keep their existing behavior.
+- `daemon.ex4100.json` explicitly enables the containerd image store and `native` storage driver, matching the owner's successful manual Docker 29.10.2 test.
+- `manage/api.php` reads Docker cgroup memory limits through `ex4100-runtime.sh enter` and applies changes via `ex4100-runtime.sh memory`. Dashboard restart already invokes app start/stop hooks.
+- Portainer automatic creation/start from `start.sh` is disabled on EX4100 during offline commissioning. **Previously configured containers may still have Docker restart policies.**
+- The GitHub Actions preview workflow checks `sh -n` on all changed scripts, EX4100 JSON syntax and PHP syntax (when PHP is present) before building the preview EX4100 BIN.
+
+**Status: code integration committed, NOT tested on hardware and NOT yet approved for installation.** The private keeper and cgroup remount lifecycle requires a real NAS test, as do Docker 29.10.2 start, isolated `hello-world --network none`, stop, repeated boot and safe shutdown. Source-level shell checks and an Actions build do not establish host safety. Production WD app upgrade and persistent data migration must not proceed before validating update behavior and backup/recovery steps. The NAS has no internet access; deliver package via a connected Windows PC and WD's LAN interface.
+
+The previous report of a failed NAS wget is therefore expected in this environment; the intended download endpoint is the **connected PC**, never the NAS.
