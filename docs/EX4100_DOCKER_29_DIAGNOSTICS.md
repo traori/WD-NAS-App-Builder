@@ -211,6 +211,20 @@ A subsequent \`docker run\` returned \`Cannot connect to the Docker daemon at un
 
 **Next scheduled manual diagnostic (not yet run):** Copy the **entire** \`_docker/containerd/daemon\` directory into a dedicated test root and start containerd with the same disabled plugins and separate state/socket; compare with the single-file copy. Preserve the originals. 
 
+
+## 8b. Follow-up: entire copied containerd data also boots (08:58)
+
+The entire persistent \`_docker/containerd/daemon\` directory was copied to an isolated test root (test folder \`_docker/containerd-fulltest-15951\`, measured 2.0 MiB). containerd 2.4.3 was launched with a dedicated state directory, independent GRPC/debug sockets and Docker's disabled CRI-plugin list.
+
+~~~text
+2026-12-12T08:58:55.191764500+01:00 level=info msg="containerd successfully booted in 0.658093s"
+2026-12-12T08:59:02.507610536+01:00 level=debug msg="received signal" signal=terminated
+~~~
+
+This is a **successful full-data-copy comparison**, so the original data content alone does not reproduce the Docker-managed startup timeout. Caveat: containerd ran in the normal host mount environment with independent state/socket; it was **not run under dockerd's cgroup namespace and 33% memory quota**. Also \`failed to invoke pidfd_open: function not implemented\` occurred during this successful start, so is not a startup-blocking error here.
+
+Next isolate the effect of Docker's private mount namespace layout, then its memory cgroup and process lifecycle. Keep all production Docker data and the live WD mount structure intact.
+
 ## 9. Remaining tasks — not yet performed
 
 1. Reproduce the managed containerd startup on a **copy** of the existing metadata with separate root/state/socket, while keeping the managed containerd configuration matched. Compare it to a clean root under the **same configuration**. Do not modify original metadata.
