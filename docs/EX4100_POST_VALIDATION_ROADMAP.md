@@ -437,3 +437,11 @@ A deliberate `docker restart portainer` succeeded. HTTPS readiness returned **HT
 **Verified:** Portainer application survives a manual container restart and restart-policy setting is persisted. **Not yet verified:** auto-recovery after Docker daemon restart or a complete NAS reboot. The WD EX4100 app's `start.sh` still deliberately exits after starting the Docker namespace and does not install or manage Portainer; the original `skip_portainer` marker remains, so the existing Portainer's recovery depends on the Docker restart manager rather than a new WD-app startup path.
 
 **Suggested next check:** safe full NAS reboot (or daemon restart first), followed by Docker 29.10.2 health, Portainer running status, `unless-stopped`, exact localhost HTTPS mapping, and local `curl` HTTP 200. Preserve the existing volume, backup, WD app and network configuration. Do not copy passwords, setup tokens, LAN addresses or full identifiers into GitHub.
+
+## Stage 6i — automatic Portainer recovery after Docker service restart PASS (2026-12-12 11:24 CET)
+
+After the owner pressed the WD Docker app's **Restart Docker** button, NAS SSH verification showed Docker Engine **29.10.2**, `native` storage, and the existing `portainer` CE **2.45.5** container automatically running (`Up 20 seconds`). The persisted restart policy remained **`unless-stopped`**, container state `Running=true`, HTTPS published only as **`127.0.0.1:19443 -> 9443/tcp`**, and NAS-local HTTPS probe returned **HTTP 200**. Script exit code **0**. The preserved `portainer-before-2455` container stayed stopped and was not restarted; original backup and data volume remain untouched.
+
+**Conclusion:** PASS for Docker-daemon restart and automatic Portainer recovery through the Docker restart manager; no WD application source change or unrestricted LAN port publishing was required. **Not yet verified:** the same result after a full NAS power/OS reboot. Once validated, consider whether an EX4100-specific app-source adjustment is needed at all; Docker's `unless-stopped` policy may already provide appropriate startup, but image upgrade/first-install policy and dashboard status links remain distinct integration tasks.
+
+Privacy: exclude LAN addresses, usernames, credentials, full container IDs and raw system logs.
