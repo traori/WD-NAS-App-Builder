@@ -116,3 +116,39 @@ A GitHub Actions **successful** build run was found for commit `ebd6918d850c4fa9
 Next: inspect app packaging workflow, regenerate the exact 29.10.2-4 APKG from the proven source revision/appropriate packaging workflow, preserve privately off-GitHub ephemeral Actions artifact storage, and verify package contents, correct model/metadata, reproducible configuration, and SHA-256. Avoid publishing NAS hostname/IP or private backup paths.
 
 **Do not install upstream yet.**
+
+## Official upstream Docker 29.10.2-3 installed and first hardware test PASSED (2026-12-12 12:43 CET)
+
+On the physical WD EX4100, the owner installed **Paul's official, unmodified BIN 29.10.2-3** over the validated fork (preexisting Portainer volume had already been backed up). The NAS did not reboot between this installation and the first test.
+
+**Verified live results:**
+
+| Check | Result |
+| --- | --- |
+| WD installed app metadata | `docker 29.10.2-3` |
+| Docker Engine client/server | `29.10.2` / `29.10.2` |
+| containerd / runc | `2.4.3` / `1.5.3` |
+| Docker info storage driver | `native` |
+| Docker info cgroup driver/version | `cgroupfs` / `1` |
+| `docker run --rm --pull=never --platform linux/arm/v7 --network none hello-world` | `Hello from Docker!` / exit **0** |
+| Existing Portainer CE 2.45.5 | Running; restart policy `unless-stopped` |
+| Portainer port binding | Unchanged, NAS **loopback-only** HTTPS mapping to container TCP 9443 |
+| Host cgroup mount | Still WD's original combined `cpu,memory` hierarchy at `/sys/fs/cgroup` |
+
+**Relevant startup log evidence (redacted):**
+
+```text
+docker/daemon.sh Could not unmount /sys/fs/cgroup: umount: /sys/fs/cgroup: target is busy.
+docker/daemon.sh Docker will mount the cgroups in its own mount namespace instead (the NAS's own mounts stay as they are)
+docker/daemon.sh WARNING: no iptables raw table (iptable_raw module), so Docker runs without its direct access filtering
+docker/daemon.sh Image storage: containerd with native (no overlay module: every image layer is a full copy)
+docker/daemon.sh Starting dockerd in its own mount namespace (the cgroups at /sys/fs/cgroup can't be changed for it here)
+docker/daemon.sh Mounted cgroups: cpuset cpuacct blkio freezer perf_event pids rdma debug cpu,memory devices
+docker/daemon.sh Docker is running with PID: [redacted]
+```
+
+**Conclusion:** Upstream 29.10.2-3's EX4100 private-mount-namespace fallback and automatic native snapshotter selection work on real EX4100 hardware, Docker runs `hello-world`, and the existing Portainer container survives the update. The generic `hello-world` banner's suggestion that it pulled an image is not evidence of any pull: command explicitly contained `--pull=never`.
+
+**Next gates:** A published-port HTTP probe using a 32-KiB-page-compatible ARMv7 image (the tested `alpine:3.17`, **not** Alpine 3.18+); deliberate Docker stop/start with host-cgroup preservation; full NAS reboot and Portainer persistence. The missing `iptable_raw` filtering remains an unresolved security risk. Avoid presenting a successful localhost port connection as proof of unrestricted LAN accessibility or of unpublished-port isolation.
+
+**Privacy:** No LAN/server IP addresses, SSH identity, hostname, full container IDs, daemon configuration absolute owner-specific paths, or raw debug log provided here.
