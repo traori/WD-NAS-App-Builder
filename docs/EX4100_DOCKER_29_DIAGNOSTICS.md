@@ -11,6 +11,7 @@
 | Property | Value |
 |---|---|
 | NAS | WD My Cloud EX4100, WD OS5 |
+| WD OS5 firmware | **5.33.103** (reported by device owner; firmware build string not independently cross-checked against `/etc/version` yet) |
 | CPU/RAM | ARMv7, 2 CPU cores, ~2 GiB RAM |
 | Kernel | 4.14.22-armada-18.09.3 |
 | Docker Engine | 29.10.1 (initial fork tests); 29.10.2 (official upstream package installed over it on Dec 12) |
