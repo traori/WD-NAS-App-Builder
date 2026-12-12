@@ -445,3 +445,11 @@ After the owner pressed the WD Docker app's **Restart Docker** button, NAS SSH v
 **Conclusion:** PASS for Docker-daemon restart and automatic Portainer recovery through the Docker restart manager; no WD application source change or unrestricted LAN port publishing was required. **Not yet verified:** the same result after a full NAS power/OS reboot. Once validated, consider whether an EX4100-specific app-source adjustment is needed at all; Docker's `unless-stopped` policy may already provide appropriate startup, but image upgrade/first-install policy and dashboard status links remain distinct integration tasks.
 
 Privacy: exclude LAN addresses, usernames, credentials, full container IDs and raw system logs.
+
+## Stage 6j — Portainer default image pin updated in WD app source (2026-12-12)
+
+The owner asked why 2.45.2 was used and requested adopting the tested 2.45.5. The version **2.45.2 had been hardcoded in `apps/docker/start.sh`** (upstream initial Portainer creation). This branch now pins **`portainer/portainer-ce:2.45.5`** instead. The owner has already successfully pulled/started CE 2.45.5 on actual linux/arm/v7 NAS hardware and confirmed HTTPS/daemon-restart recovery.
+
+**Scope:** This commit changes the source pin only. It does NOT rebuild or install a WD application `.bin`, upgrade existing NAS containers, remove the EX4100 commissioning guard, or enable any ports. On EX4100, `start.sh` still deliberately returns after Docker namespace startup, leaving Portainer managed separately under `unless-stopped` with `127.0.0.1:19443:9443`. On other models, the legacy first-run publishing configuration (9000 and 9443 on all host interfaces) still exists; secure EX4100 autostart integration remains a separate task, not achieved merely by bumping the version.
+
+Privacy: exclude identifiable LAN and account data.
