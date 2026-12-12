@@ -162,3 +162,9 @@ Next step: use `docker manifest inspect --verbose` to check the single-image pla
 ## Test 31 — bestlibre Calibre-Web image architecture (2026-12-12 16:07 local)
 
 `docker manifest inspect --verbose bestlibre/armv7-calibre-web:latest` on WD EX4100 reports descriptor digest `sha256:81b46980990942feac529e7d7706e8ea0ea8b8167dfe17b198a5452d0ec8c7be`, OS `linux`, architecture `arm`, **no explicit variant**, config digest `sha256:0dccf4625e3e60a12835dfc23c488e8df36e7e112aa58610601ee61eb40327e3`. This indicates 32-bit ARM but does not yet independently verify ARMv7, nor 32-KiB loader compatibility. No image download or runtime execution yet. Next inspect locally pulled image and run existing read-only streaming ELF checker; avoid modifying previously working packages or installed services.
+
+## GitHub Actions libacl experiment — first run failed; root cause and fix (2026-12-12)
+
+GitHub Actions run `48989905026` status `completed`, conclusion **failure** (not cancelled). ARMHF cross-compiler setup and acl 2.3.2 source download both passed. The `Cross-build ARMv7 library` configure step failed with `FATAL ERROR: attr/error_context.h does not exist. Install the extended attributes (attr) development package.` No libacl artifact was built or uploaded; no NAS state changed.
+
+Workflow updated in commit `7bf9250e5327b5bfd972d5f9b447c9dcd2db301b`: fetch attr 2.5.2 upstream source (SHA256-verified), cross-build/install development headers in isolated staging directory, set acl `CPPFLAGS`/ `LDFLAGS` to point to staged attr. **Fix unverified until a subsequent Actions run succeeds.** Confirm not to label build as cancelled or solved without a green build. Artifact remains experimental; upstream acl 2.3.2 is not a byte-identical Ubuntu-patched 2.3.2-2 source and needs ABI/runtime validation.
