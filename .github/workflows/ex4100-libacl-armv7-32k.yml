@@ -42,7 +42,8 @@ jobs:
           make -j2
           make DESTDIR="$GITHUB_WORKSPACE/attr-stage" install
           test -f "$GITHUB_WORKSPACE/attr-stage/usr/include/attr/error_context.h"
-          test -f "$GITHUB_WORKSPACE/attr-stage/usr/include/attr/xattr.h"
+          test -f "$GITHUB_WORKSPACE/attr-stage/usr/include/attr/libattr.h"
+          test -f "$GITHUB_WORKSPACE/attr-stage/usr/include/attr/attributes.h"
 
       - name: Cross-build ARMv7 library with 64KiB ELF alignment
         working-directory: acl-2.3.2
