@@ -62,3 +62,18 @@ Extracted ELF32 PT_LOAD segment headers directly from already cached official `l
 Image inventory: local `alpine:3.17`, `alpine:3.18`, `alpine:3.22` are available; `alpine:3.19` is absent. Host has Python 3 but no readelf, objdump, or file. No binaries rebuilt.
 
 Next step: inspect ELF `PT_INTERP` and dynamic/static characteristics read-only and obtain a reproducible 3.19 comparison off-NAS. Do not modify the official Docker app.
+
+## Current target Alpine 3.25 — 2026-12-12 (tests 05–07)
+
+Official `alpine:3.25` manifest contains `linux/arm/v7` entry (`sha256:2589c13df8c95f86ae29ee05de363a64e5e54349b4b8ba7e9c7b0f7b5e61d827`). `docker pull --platform linux/arm/v7 alpine:3.25` succeeded. Locally inspected image ID: `sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc`. No Alpine 3.25 containers have been launched yet.
+
+Read-only ELF header analysis via `docker image save` and Python:
+
+| Image | Binary | PT_LOAD 1 offset / vaddr / align | PT_LOAD 2 offset / vaddr / align | PT_LOAD 2 32-KiB congruent |
+| --- | --- | --- | --- | --- |
+| alpine:3.17 (working reference) | bin/busybox | 0x0 / 0x0 / 0x10000 | 0xae268 / 0xbe268 / 0x10000 | yes |
+| alpine:3.17 | lib/ld-musl-armhf.so.1 | 0x0 / 0x0 / 0x10000 | 0x7fd6c / 0x8fd6c / 0x10000 | yes |
+| alpine:3.25 | bin/busybox | 0x0 / 0x0 / 0x1000 | 0xad260 / 0xad260 / 0x1000 | yes |
+| alpine:3.25 | lib/ld-musl-armhf.so.1 | 0x0 / 0x0 / 0x1000 | 0x82d6c / 0x83d6c / 0x1000 | **no** |
+
+Conclusion: the current official Alpine 3.25 ARMv7 loader still lacks 32-KiB segment congruence, unlike the working 3.17 reference. This strongly suggests a userspace ELF mapping incompatibility; a 3.25 runtime crash is **not yet tested/proven**. Follow-up: single disposable `docker run --rm --network none --read-only --entrypoint /bin/busybox alpine:3.25 true` without privileges/mounts/ports, check exit code, then isolate loader cause if needed. No changes to Paul's Docker application or existing containers.
