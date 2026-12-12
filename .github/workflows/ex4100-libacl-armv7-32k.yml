@@ -2,6 +2,11 @@ name: EX4100 libacl ARMv7 32KiB experiment
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - test/ex4100-alpine-32k-docker-29.10.2-3
+    paths:
+      - .github/workflows/ex4100-libacl-armv7-32k.yml
 
 permissions:
   contents: read
