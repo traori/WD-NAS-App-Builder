@@ -26,6 +26,16 @@
 # -----------------------------------------------------------------------------
 
 # Shutdown waits for Docker to exit before unmounting anything
+MODEL="$(cat /usr/local/modules/files/model 2>/dev/null)"
+if [ "$MODEL" = 'WDMyCloudEX4100' ]; then
+    log 'EX4100: shutting down Docker within its private mount namespace'
+    if ! "${APP_PATH}/ex4100-runtime.sh" shutdown; then
+        log 'EX4100 namespace shutdown failed; refusing host fallback'
+        exit 1
+    fi
+    exit 0
+fi
+
 log 'Running daemon shutdown'
 "${APP_PATH}/daemon.sh" shutdown
 

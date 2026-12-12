@@ -1,0 +1,42 @@
+name: EX4100 Portainer ARMv7 offline image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch fixed ARMv7 Portainer CE image
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p portainer-offline
+          docker pull --platform linux/arm/v7 portainer/portainer-ce:2.45.2
+          docker image inspect portainer/portainer-ce:2.45.2 \
+            --format 'Image={{.RepoTags}} Architecture={{.Architecture}} OS={{.Os}} Variant={{.Variant}}' \
+            | tee portainer-offline/image-inspect.txt
+          test "$(docker image inspect portainer/portainer-ce:2.45.2 --format '{{.Architecture}}')" = arm
+          test "$(docker image inspect portainer/portainer-ce:2.45.2 --format '{{.Variant}}')" = v7
+          docker save -o portainer-offline/portainer-ce_2.45.2_linux-arm-v7.tar portainer/portainer-ce:2.45.2
+          (cd portainer-offline && sha256sum portainer-ce_2.45.2_linux-arm-v7.tar > SHA256SUMS)
+          printf '%s\n' \
+            'Portainer CE Docker image: portainer/portainer-ce:2.45.2' \
+            'Target: linux/arm/v7 (WD My Cloud EX4100)' \
+            'Download artifact ZIP on PC, extract the TAR, transfer TAR over LAN.' \
+            'On NAS: /sbin/docker load -i portainer-ce_2.45.2_linux-arm-v7.tar' \
+            'IMPORTANT: Image import alone does not start/expose Portainer.' \
+            > portainer-offline/README.txt
+
+      - name: Upload offline Portainer image
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ex4100-portainer-ce-2.45.2-armv7-offline
+          path: portainer-offline/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
