@@ -21,9 +21,28 @@ This confirms working bridge networking, host-side published localhost TCP port 
 
 No Docker app settings, host cgroup mounts, Portainer volumes, or firmware settings were modified in this test. Only disposable container state changed.
 
+## Test 2 – official daemon stop/start and cgroup safety: PASS (12:50 CET)
+
+Preflight code inspection of installed `/mnt/HD/HD_a2/Nas_Prog/docker/daemon.sh` confirmed:
+- `docker_start()` uses `unshare -m --propagation slave ... daemon.sh namespace` where host cgroup cannot be replaced.
+- `docker_stop()` signals dockerd directly (not `docker stop`), waits for its exit and for Docker's own containerd; this is designed to preserve `unless-stopped` behavior.
+- `docker_cleanup()` no longer invokes WD `cgroupfs-umount`; comment says cgroups are left mounted.
+
+**Actual observed run** (official script `sh "$SCRIPT" stop` followed by `sh "$SCRIPT" start`):
+- Before stop: Portainer running for 13 minutes; host PID 1 mount namespace `mnt:[4026531840]`; WD original mount `cgroup /sys/fs/cgroup cgroup rw,relatime,cpu,memory 0 0`.
+- Stop exit code **0**; Docker socket no longer responded; no dockerd or containerd PIDs were listed. WD's original host cgroup mount remained present and unchanged.
+- Start exit code **0**; `docker info` returned `Version=29.10.2 Storage=native Cgroup=cgroupfs CgroupVersion=1`.
+- After start: dockerd PID **11393** and managed containerd PID **11461** both had mount namespace `mnt:[4026532256]`, different from host `mnt:[4026531840]`. Same namespace identifier was observed before restart, but this alone does not establish namespace object persistence; only process isolation after restart is proven.
+- Portainer restarted without manual intervention: `State=running`, `Up 6 seconds`, published mapping `127.0.0.1:19443->9443/tcp`. An older, separately named `portainer-before-2455` container remained stopped (`Exited (2)` around 2 hours earlier) and was not modified.
+- After start: WD host cgroup remained `cgroup /sys/fs/cgroup cgroup rw,relatime,cpu,memory 0 0`.
+- Overall SSH command exit code: **0**.
+
+**Conclusion:** Normal official daemon stop/start and Portainer's `unless-stopped` restart have been successfully validated once, while preserving the original WD mount in the host view. This does **not** substitute for a full NAS reboot, prove security isolation, or guarantee absence of all kernel-cgroup side effects.
+
 ## Remaining checks
 
-1. Docker stop/start and cgroup safety, with Portainer lifecycle documented.
-2. Complete NAS reboot and Portainer auto-start.
-3. Nginx integration and Portainer access; evaluate exposure risks.
-4. Send anonymized results to upstream maintainer after evidence review.
+1. **DONE:** HTTP port published and verified with HTTP 200 on NAS loopback.
+2. **DONE:** Official Docker stop/start; host cgroup mount retained; Portainer auto-start after daemon restart.
+3. **OPEN:** Full NAS reboot, unattended Docker app startup, and Portainer auto-start.
+4. **OPEN:** Nginx integration, LAN-facing access and unpublished-port isolation considerations.
+5. **OPEN:** Report sanitized upstream validation results to Paul after review.
