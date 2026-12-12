@@ -128,3 +128,17 @@ An isolated, short-lived test was performed on the NAS without changing cgroup m
 - Outer SSH script exit code **0**.
 
 **Scope:** validates basic mount namespace keeper creation, entry and cleanup. Does not verify Docker daemon, containerd/shim lifecycle, mount cleanup under running containers, WD app boot/restart, or network security. Do not activate `ex4100-runtime.sh` yet. Before deployment, verify the implementation's PID/namespace identity assumptions, ensure the app's global containerd kill loop cannot touch unrelated processes, and wire WD start/stop/dashboard consistently.
+
+## BusyBox keeper process identity — 2026-12-12 09:13:06 CET
+
+A second short-lived, mount-only namespace test confirmed:
+
+- PID `8812`; `/proc/8812/cmdline` exactly `/bin/busybox sleep 30 ` (NULs translated to spaces).
+- `/proc/8812/comm` = `busybox`.
+- Mount namespace `mnt:[4026532257]`; process state sleeping, parent PID 8810.
+- The process was stopped, reaped and the SSH command returned exit 0.
+- Host namespace remained `mnt:[4026531840]`.
+
+The prototype's keeper comparison accepts the observed `/bin/busybox sleep <duration>` command-line form. Source code now exports `EX4100_PRIVATE_NS=1` for operations entered with `nsenter`, and `daemon.sh` uses that flag to restrict Docker daemon and managed containerd PID selection to its own mount namespace; an unverified containerd command line is skipped instead of being killed. **These source modifications have not yet been executed as a combined Docker lifecycle test on the NAS.**
+
+Still to do: validate shell syntax/mocked PID selection, ensure daemon stop and cleanup account for shims/containers, prevent keeper PID reuse robustly, wire WD start/stop/management paths, and verify reboot behavior. No production package is ready.
