@@ -28,3 +28,7 @@ Never change the NAS kernel, cgroups, Docker package, Portainer, Nginx, other co
 ## Test 12 result — 2026-12-12 14:50 local
 
 Read-only `docker manifest inspect ubuntu:26.04` returned an OCI image index with an official **linux/arm/v7** entry. ARMv7 platform manifest digest: `sha256:6d35431a23b103bf7aa2ff7c6da0291e4a3d622c575ab24a08b7620dcd5a8012`. No layer downloaded and no container executed. Next: explicitly pull the ARMv7 image, then inspect ELF without running it. 32 KiB runtime compatibility remains unverified.
+
+## Test 13 result — 2026-12-12 14:50 local
+
+`docker pull --platform linux/arm/v7 ubuntu:26.04` succeeded (exit 0). OCI local image ID: `sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd`; architecture `arm` variant `v7`. No container launched; no host configuration changed. Next step: read-only ELF header inspection of official Ubuntu 26.04 rootfs files before any execution.
