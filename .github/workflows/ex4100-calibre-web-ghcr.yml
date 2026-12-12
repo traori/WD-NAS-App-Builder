@@ -1,0 +1,69 @@
+name: EX4100 Calibre-Web 0.6.27 32K - publish test image
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/ex4100-alpine-32k-docker-29.10.2-3
+    paths:
+      - .github/workflows/ex4100-calibre-web-ghcr.yml
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ex4100-calibre-web-ghcr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout experimental image sources
+        uses: actions/checkout@v4
+
+      - name: Setup QEMU ARM/v7
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build ARMv7 Calibre-Web and verify dependencies
+        uses: docker/build-push-action@v6
+        with:
+          context: images/ex4100-calibre-web-32k
+          file: images/ex4100-calibre-web-32k/Dockerfile
+          platforms: linux/arm/v7
+          push: false
+          load: true
+          tags: ex4100-calibre-web:0.6.27-32k-test-ci
+          provenance: false
+
+      - name: Smoke-test Python modules and package on QEMU
+        run: |
+          set -euxo pipefail
+          docker image inspect ex4100-calibre-web:0.6.27-32k-test-ci --format 'Architecture={{.Architecture}} Variant={{.Variant}}'
+          docker run --rm --platform linux/arm/v7 --network none \
+            --read-only --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --entrypoint /opt/calibre-web-venv/bin/python \
+            ex4100-calibre-web:0.6.27-32k-test-ci \
+            -c "import importlib, importlib.metadata as m; [importlib.import_module(n) for n in ('lxml.etree', '_cffi_backend', 'cryptography.hazmat.primitives.hashes', 'regex', 'tornado', 'nh3', 'sqlalchemy')]; assert m.version('calibreweb') == '0.6.27'; print('CALIBRE_WEB_CI_OK')"
+
+      - name: Login to GHCR using built-in GitHub token
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish test-only ARMv7 image
+        run: |
+          set -euxo pipefail
+          docker tag ex4100-calibre-web:0.6.27-32k-test-ci ghcr.io/traori/ex4100-calibre-web:0.6.27-32k-test
+          docker push ghcr.io/traori/ex4100-calibre-web:0.6.27-32k-test
+          docker image inspect ghcr.io/traori/ex4100-calibre-web:0.6.27-32k-test --format 'ImageID={{.Id}}'
