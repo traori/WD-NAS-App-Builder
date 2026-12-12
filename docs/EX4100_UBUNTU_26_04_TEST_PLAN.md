@@ -103,3 +103,13 @@ Read-only isolated `ubuntu:26.04` container on WD EX4100, `linux/arm/v7`, 32768-
 - `ldd /usr/bin/ls`, `/usr/bin/bash`, `/usr/bin/dash` did not show libacl-related errors (filtered output; not evidence of exhaustive execution testing).
 
 **Impact:** important core utilities depending on libacl cannot load as distributed on the NAS's 32-KiB kernel. This is a material obstacle to using unmodified Ubuntu 26.04 as an application base, despite successful basic shell/glibc Test 15 and 683/684 ELF program files with no detectable alignment incongruence in Test 20. The specific library is a candidate for replacement with a compatible ARMv7 build; do not conclude that replacing only this file makes arbitrary workloads safe. Next: examine a known working Ubuntu 22.04 ARMv7 libacl as a potential reference, using non-mutating image inspection before designing a controlled compatibility experiment.
+
+## Test 23 — QNAP Ubuntu 22.04 full static ELF audit as comparator (2026-12-12 15:45 local)
+
+Image `ghcr.io/laroy-sh/qnap-web-base:latest`, ID `sha256:d5274041af69cc950feba6f5c1be6d5b164bba81321b988c770575ea4a25d828`, `linux/arm/v7`, inspected using streaming checker v0.2 on WD EX4100.
+
+Results: `layers_examined=2`, `elf_files=763`, `elf32_arm=763`, **`incongruent=0`**, warnings empty, `truncated_output=false`. This indicates no 32-KiB PT_LOAD congruence violations among the detected ELF files in that image, **not** a universal runtime guarantee.
+
+In isolated read-only container: `dpkg-query -W libacl1` => `libacl1:armhf 2.3.1-1`; `libacl.so.1 -> libacl.so.1.1.2301` (21824 bytes, mtime Aug 29 2021). `cp --version` => GNU coreutils 8.32; `mv --version` => GNU coreutils 8.32; `tar --version` => GNU tar 1.34; their output appeared, but commands were piped through `head` and the printed `PIPESTATUS` marker was not a reliable exit-code check. File-operation tests pending.
+
+Comparison with Test 20 official Ubuntu 26.04: 684 ELF files, one noncongruent libacl.so.1.1.2302 which was rejected by the dynamic loader in Test 21 and blocked `cp/mv/tar` in Test 22. This makes the QNAP image a presently better confirmed compatibility baseline for WD EX4100. Next isolated test should use a container-private tmpfs, no host mounts/ports, to verify real cp/mv/tar operations and return codes without pipelines. Do not copy older Ubuntu libacl into newer Ubuntu without ABI/dependency verification.
