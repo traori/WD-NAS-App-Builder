@@ -549,6 +549,12 @@ if [ "$(cat /usr/local/modules/files/model 2>/dev/null)" = 'WDMyCloudEX4100' ]; 
         log 'ERROR: EX4100 daemon.sh cannot run outside private namespace'
         exit 1
     fi
+    if [ "$(readlink /proc/self/ns/mnt)" = "$(readlink /proc/1/ns/mnt)" ] ||
+       [ ! -f /sys/fs/cgroup/devices/devices.list ] ||
+       [ ! -f /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then
+        log 'ERROR: EX4100 requires isolated mount namespace with devices and memory cgroup'
+        exit 1
+    fi
     DOCKER_CONFIG_FILE="${APP_PATH}/daemon.ex4100.json"
 fi
 
