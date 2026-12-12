@@ -110,3 +110,15 @@ Overall SSH exit code: 0
 **Result: PASS for live dashboard memory setting -> persisted percent -> effective private cgroup memory limit.** No Docker/NAS restart was required. The only `failed` message found was an earlier `exportfs` module load warning from 10:07:57, unrelated to the 10:17 change.
 
 **Next:** restore the baseline **33%** using the same UI and read back `memory_limit=33` plus `memory.limit_in_bytes=704249856`. Until confirmed, the live NAS is configured at 50%; this is a temporary test setting, not a new permanent default.
+
+## Stage 2 — baseline memory limit restored (2026-12-12 10:17:50 CET)
+
+After the successful live 50% test, the owner restored **33%** through the WD OS5 UI. The independent namespace readback confirmed:
+
+```text
+Saved _docker/memory_limit: 33
+Effective memory.limit_in_bytes: 704249856
+SSH exit code: 0
+```
+
+**Stage 2: COMPLETE / PASS.** Live memory-limit adjustment works in both directions. The original NAS memory allocation is restored. Next stage: exercise the **Restart Docker** button in the WD OS5 dashboard, initially with zero running containers. Check namespace process identity, daemon connectivity, memory quota, host mount integrity, and an offline local `hello-world` after restart. Do not combine with Portainer/network feature changes.
