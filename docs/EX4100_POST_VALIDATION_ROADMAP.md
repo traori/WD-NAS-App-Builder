@@ -246,3 +246,9 @@ SSH exit code: 0
 Upstream references: [Docker with iptables](https://docs.docker.com/engine/network/firewall-iptables/), [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/).
 
 **Next:** inspect `/sys/module/veth`, kernel config if available, `/proc/net/dev`, IPv6 settings, default bridge options and `DOCKER-USER` counters in **read-only** mode. Before introducing a bridged container or changing packet filtering, define explicit LAN scope and rollback procedure; keep Portainer disabled.
+
+## Stage 5b — bridge capability review (2026-12-12 10:35 CET)
+
+Read-only EX4100 diagnostics: `/sys/module/veth` absent; kernel config not accessible; `docker0` exists but reports NO-CARRIER and DOWN with no bridge containers; default bridge IPv4 host binding is `0.0.0.0`, ICC and masquerading enabled, IPv6 disabled; DOCKER-USER has no custom rules. Bridge interface reports `nf_call_iptables=0` while the global sysctl previously returned `1`. None of these observations alone establish whether veth creation is possible or whether exposed ports are properly isolated. The RAW table is still absent and Docker sets `DOCKER_INSECURE_NO_IPTABLES_RAW`. Do not enable Portainer or assume bridge security.
+
+Next functional test: run existing cached ARMv7 hello-world with `--pull=never --network bridge --rm`, no published ports. This is a short-lived network attachment test, not an isolation/security certification.
