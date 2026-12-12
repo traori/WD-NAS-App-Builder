@@ -108,6 +108,19 @@ jobs:
       - name: Log in to ghcr.io
         run: echo "${GH_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
+      - name: Validate EX4100 integration source
+        if: matrix.app == 'docker'
+        run: |
+          set -eu
+          for script in apps/docker/start.sh apps/docker/stop.sh apps/docker/daemon.sh apps/docker/ex4100-runtime.sh; do
+            sh -n "$script"
+            echo "Shell syntax OK: $script"
+          done
+          python3 -m json.tool apps/docker/daemon.ex4100.json > /dev/null
+          if command -v php >/dev/null 2>&1; then
+            php -l apps/docker/manage/api.php
+          fi
+
       - name: Build and test
         env:
           APP: ${{ matrix.app }}
