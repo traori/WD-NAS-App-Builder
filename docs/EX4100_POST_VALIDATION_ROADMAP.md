@@ -367,3 +367,11 @@ The owner stopped and removed the named `ex4100-porttest` container and removed 
 **Next stage: Portainer readiness.** The NAS has no usable Internet access. The original `start.sh` still auto-creates `portainer/portainer-ce:2.45.2` with `-p 9000:9000 -p 9443:9443` on other WD models, whereas EX4100 intentionally skips that block. Do **not** simply remove the skip: first confirm a locally available, architecture-compatible Portainer image and establish deliberate port-binding/authentication/security policy, considering missing `iptable_raw` and privileged Docker socket access. Prefer private loopback binding and a separately authenticated/protected access path if deployment is later approved. Preserve data volumes and do not assume the temporary CI artifact ZIP remains available indefinitely.
 
 **Privacy:** No user-specific NAS/PC/router addresses, MACs or full container IDs are included in this entry.
+
+## Stage 6a — Portainer preflight and NAS Internet connectivity confirmed (2026-12-12 10:56 CET)
+
+NAS Docker Engine **29.10.2**, ARMv7l architecture, `native` storage driver. No preexisting Portainer image, container or Portainer data volume; root-owned Docker socket exists; `skip_portainer` remains present and port 9443 was not listening.
+
+**Correction to earlier offline assumption:** The NAS **does have direct Internet connectivity**. NAS-side read-only checks confirmed external DNS lookup of the Docker registry with IPv4/IPv6 responses, GitHub HTTPS **200 OK**, and Docker registry HTTPS `/v2/` **401 Unauthorized**, which is the expected registry authentication challenge and confirms HTTPS connectivity. Any earlier project note suggesting the NAS is unable to access the Internet or requires offline Portainer transfer is **superseded by this verified evidence**. The optional GitHub Actions offline export workflow exists but is not needed for the planned direct Docker pull.
+
+**Next test:** perform only an image pull with explicit `--platform linux/arm/v7` for `portainer/portainer-ce:2.45.2`, inspect reported architecture and variant, and confirm no container starts. Do not remove `skip_portainer` or expose ports until image and security assessment are complete. No credentials, LAN/PC/router IP addresses, MACs or raw logs have been included.
