@@ -308,3 +308,26 @@ Earlier entries in this roadmap that contained the NAS and gateway addresses wer
 The owner ran a **read-only** preflight test. No container existed, and no TCP listener was present on proposed temporary NAS port 18080. The BusyBox applet search for `httpd`, `wget`, `nc` and `netstat` returned no matches: do **not** assume the installed BusyBox includes an HTTP server or netcat. Docker's default bridge still reported host_binding_ipv4 `0.0.0.0`, inter-container communication enabled and IP masquerading enabled. The Docker and DOCKER-USER filter chains existed, with no user rules. The two WD LAN interfaces remained configured in an active-backup bond, only the primary member physically connected.
 
 **Next read-only check:** inventory existing Python/PHP/HTTP/TCP-server tooling and binary paths on the NAS to pick an offline test server; do not download an image or change firewall/bonding settings. Once available, test explicitly bound loopback-only host port (e.g. `127.0.0.1:18080`) with no unrelated NAS port exposure, then separately analyze network isolation implications of missing `iptable_raw`. Retain redaction of all user-specific LAN addresses and MACs from public GitHub docs.
+
+## Stage 5f — local-only Docker published-port test PASSED (2026-12-12 10:48 CET)
+
+A temporary offline ARMv7 Python 3.9 HTTP container `ex4100-porttest` was created with published TCP port explicitly bound to `127.0.0.1:18080` on the NAS, forwarding to container TCP 8080. Docker configuration remains `userland-proxy=false`; the NAS bond configuration and firewall were not manually altered.
+
+The first immediate local curl after container startup failed with connection refused (curl exit code 7), but subsequent diagnostics after the container was ready confirmed:
+
+```text
+Container state: running
+Python HTTP server process: running
+Port binding: 8080/tcp -> 127.0.0.1:18080
+NAS HTTP request to 127.0.0.1:18080: HTTP 200, curl exit code 0
+NAS HTTP request directly to Docker container's internal IP:8080: HTTP 200, curl exit code 0
+NAT rule: TCP port 18080 on 127.0.0.1/32 -> Docker container:8080
+docker0 route_localnet: 1
+all route_localnet: 0
+```
+
+The Python executable required a mounted module library directory and `LD_LIBRARY_PATH` to resolve `libexpat.so.1`; after setting it, the container ran successfully. The immediate first curl failure was consistent with a startup/readiness race, not demonstrated permanent bridge/NAT failure.
+
+**Result: PASS for actual TCP HTTP service and NAS-local published-port NAT**, but **LAN-side access protection is NOT YET VERIFIED**. `route_localnet=1` on the Docker bridge, missing `iptable_raw` and an empty `DOCKER-USER` chain are important reasons not to infer safe isolation from the loopback binding alone. The test container is still running. Next check TCP port 18080 from a *separate LAN host* using the NAS's ordinary LAN address; expected result for a loopback-only binding is no connection. Keep the porttest container for this test and avoid exposing Portainer.
+
+**Privacy:** This entry intentionally omits the owner's NAS/router IPs, MACs, full image/container IDs, SSH user names and raw logs.
