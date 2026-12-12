@@ -52,10 +52,24 @@ The operator initiated a normal, complete WD OS5 NAS restart without any manual 
 
 **Conclusion:** Unmodified upstream Docker application 29.10.2-3 autostarts after a full reboot on EX4100, recreates the private mount namespace while preserving the original WD host mount, and auto-restores Portainer through its `unless-stopped` policy. This is one successful reboot test, not yet a long-term reliability or network-isolation guarantee.
 
+## Test 4.1 – official Nginx app installation and baseline: PASS (13:09 CET)
+
+Pauls Nginx App **1.30.9** was installed through the WD app store. Read-only SSH inspection at **2026-12-12 13:09:20 CET**:
+- Nginx master PID 22499 and two workers PID 22500/22501 running as `nobody`.
+- Listening sockets: `0.0.0.0:443` (Nginx HTTPS), `:::80` and `:::8543` (WD web UI), and `127.0.0.1:19443` (Portainer HTTPS).
+- `sh /mnt/HD/HD_a2/Nas_Prog/nginx/nginx_ctl.sh test` returned `syntax is ok` and `test is successful`.
+- Portainer remained Up (11 minutes), mapped `127.0.0.1:19443->9443/tcp`.
+- Only `/mnt/HD/HD_a2/Nas_Prog/_nginx/sites/00-app-start.conf` was found among top-level site `*.conf` files.
+- SSH test exit code **0**.
+
+**Conclusion:** Nginx installs and starts alongside existing Docker/Portainer without a visible port conflict; HTTPS listener and syntax test pass. **Not yet proven:** Portainer proxy/site integration, certificate trust, hostname DNS resolution, browser access, and direct-container-network isolation. The missing dedicated site file is not proof of an Nginx bug; website configuration may be pending. Per upstream README, management is via WD dashboard Apps → Nginx → Configuration and the app is intended for LAN use only; do not forward port 443 externally.
+
 ## Remaining checks
 
 1. **DONE:** HTTP port published and verified with HTTP 200 on NAS loopback.
 2. **DONE:** Official Docker stop/start; host cgroup mount retained; Portainer auto-start after daemon restart.
 3. **DONE:** Full NAS reboot, unattended Docker app startup, and Portainer auto-start.
-4. **OPEN:** Nginx integration, LAN-facing access and unpublished-port isolation considerations.
-5. **OPEN:** Report sanitized upstream validation results to Paul after review.
+4. **DONE:** Nginx 1.30.9 installed, running on 443, config syntax valid, existing WD and Portainer ports unaffected.
+5. **OPEN:** Nginx Portainer reverse proxy, DNS and TLS configuration, and LAN-facing access checks.
+6. **OPEN:** Network isolation/ARM iptable_raw caveat.
+7. **OPEN:** Report sanitized upstream validation results to Paul after review.
