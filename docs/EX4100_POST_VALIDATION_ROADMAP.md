@@ -409,3 +409,11 @@ A direct `docker pull --platform linux/arm/v7 portainer/portainer-ce:2.45.5` on 
 **Next stage:** stop the old container, save a private cold tar backup of the named volume, verify the archive, and only then recreate Portainer 2.45.5 with identical volume/socket/network bindings. Keep the 2.45.2 image for rollback; old data may not be backwards-compatible after newer-version migration. Backup contains credentials/configuration, must be root-only and must never be uploaded to a public GitHub repository.
 
 Privacy: exclude user's LAN IPs, SSH names, complete image hashes and secrets.
+
+## Stage 6f — Portainer 2.45.2 cold volume backup PASS (2026-12-12 11:18 CET)
+
+The owner stopped the running `portainer` 2.45.2 container, archived all files in the local named volume `portainer_data` to a timestamped `tar.gz` file under the private NAS `_docker/portainer-backups` directory, verified archive readability with `tar -tzf`, and restarted the old Portainer container. The private file was **13.0 KiB**, root-owned with permission **0600**; SSH script exited **0** and Docker reported Portainer 2.45.2 running again with the same loopback HTTPS mapping. File system space was ample; no changes to the WD app or network.
+
+**Backup caution:** An archive listing check confirms basic integrity, not a fully tested restore. Keep this archive **only on the private NAS**, not in public GitHub or diagnostics. If upgrading Portainer to 2.45.5, retain the previous image and preserve the original database volume for potential rollback, which may require restoring this exact pre-update backup after stopping the newer version. An old binary should not be used directly on a database already migrated by a new binary.
+
+Next: controlled stop/recreate on 2.45.5 with `127.0.0.1:19443:9443`, socket bind and the same persistent `portainer_data`. Confirm HTTP 200, environment inventory, and version; keep EX4100 startup skip in WD app.
