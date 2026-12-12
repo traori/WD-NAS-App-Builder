@@ -225,7 +225,7 @@ The owner provided these results from real EX4100 hardware, with **no container 
 ```text
 Docker networks: bridge, host, none
 Default bridge: 172.17.0.0/16 gateway 172.17.0.1
-bond0: UP 192.168.178.92/24
+bond0: UP <NAS_LAN_IP>/<LAN_PREFIX>
 docker0: DOWN 172.17.0.1/16
 IPv4 ip_forward=1; bridge-nf-call-iptables=1
 iptables v1.8.7 (legacy)
@@ -259,9 +259,9 @@ The EX4100 has two physical 1-Gbps Ethernet ports, both assigned to `bond0` in *
 
 - `egiga0`: **ACTIVE**, link **UP**, **1000 Mbps full duplex**, master `bond0`, one historical link failure.
 - `egiga1`: **BACKUP**, link **DOWN/NO-CARRIER**, still a member of `bond0`. It must **not** be treated as an unassigned Docker interface.
-- `bond0`: link UP, `192.168.178.92/24`, default gateway `192.168.178.1`; `egiga0` active slave.
+- `bond0`: link UP, `<NAS_LAN_IP>/<LAN_PREFIX>`, default gateway `<LAN_GATEWAY>`; `egiga0` active slave.
 - `docker0`: `172.17.0.1/16`, `NO-CARRIER`, `linkdown` route because no bridge container is currently attached.
-- IPv4 route: `172.17.0.0/16 dev docker0`; default `via 192.168.178.1 dev bond0`.
+- IPv4 route: `172.17.0.0/16 dev docker0`; default `via <LAN_GATEWAY> dev bond0`.
 
 **Consequence:** retain the WD OS5 `bond0` configuration throughout Docker testing; avoid changing, enslaving, or reassigning `egiga0` or `egiga1`. The bond provides failover, not aggregate 2-Gbps throughput. The still-pending Docker bridge container test should neither modify bond membership nor expose ports.
 
@@ -283,3 +283,22 @@ Actual output: **Hello from Docker!**, **BRIDGE Exit-Code: 0**. Before the run `
 **Conclusion: PASS for creation of a default-bridge Docker network endpoint and running the offline hello-world image.** A missing `/sys/module/veth` directory does not indicate a practical inability to use bridge networking on this kernel. However hello-world performs no meaningful packet transmission and **does not verify outbound LAN routing, published-port reachability, unpublished-port isolation, or firewall security**. `DOCKER_INSECURE_NO_IPTABLES_RAW` remains a serious caveat.
 
 **Next stage:** test packets over the bridge using a locally available/offline ARMv7 image without publishing any ports; first check whether an existing image contains suitable network clients, and inspect current bridge/network/firewall state. Do not change `bond0` or activate Portainer yet.
+
+## Stage 5e — private-LAN IPv4 reachability over Docker bridge PASSED (2026-12-12 10:40 CET)
+
+**Privacy-safe summary only:** The owner built a temporary ARMv7 BusyBox network-test image offline and executed two short-lived `--network bridge` containers. Both ICMP checks succeeded:
+
+| Test | Packets | Packet loss | Exit code |
+| --- | --- | --- | --- |
+| Container to Docker bridge gateway | 2 sent / 2 received | 0% | 0 |
+| Container to LAN gateway through existing WD bonding interface | 2 sent / 2 received | 0% | 0 |
+
+Docker's default bridge network continued using its normal private subnet; the temporary image was subsequently deleted and the SSH command completed with exit code 0.
+
+**Result: PASS for actual IPv4 packet transmission to the Docker bridge gateway and LAN gateway.** This demonstrates the basic bridge/veth data path and LAN routing on the EX4100, but **does not** validate outbound Internet connectivity, TCP port publishing, unpublished-port protection or safe Docker firewall isolation. The missing `iptable_raw` table and `DOCKER_INSECURE_NO_IPTABLES_RAW` warning remain unresolved. Keep Portainer autostart disabled until network exposure is reviewed.
+
+### Documentation privacy policy
+
+Public repo documentation must **not include the user's actual NAS IP address, gateway/router IP address, MAC addresses, device/user-specific hostnames, SSH account labels, secrets, access tokens, or unfiltered diagnostics**. Use placeholders such as `<NAS_LAN_IP>` and `<LAN_GATEWAY>`, summarize tests rather than pasting raw logs, and retain only general technical identifiers needed for reproducibility. Docker's default bridge subnet may be described generically, as it is a common Docker default rather than an identification of the owner's LAN.
+
+Earlier entries in this roadmap that contained the NAS and gateway addresses were redacted as part of this update. No networking configuration on the NAS was changed.
