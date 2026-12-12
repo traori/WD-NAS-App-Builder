@@ -264,3 +264,22 @@ The EX4100 has two physical 1-Gbps Ethernet ports, both assigned to `bond0` in *
 - IPv4 route: `172.17.0.0/16 dev docker0`; default `via 192.168.178.1 dev bond0`.
 
 **Consequence:** retain the WD OS5 `bond0` configuration throughout Docker testing; avoid changing, enslaving, or reassigning `egiga0` or `egiga1`. The bond provides failover, not aggregate 2-Gbps throughput. The still-pending Docker bridge container test should neither modify bond membership nor expose ports.
+
+## Stage 5d — Docker default bridge endpoint creation PASSED (2026-12-12 10:39:21 CET)
+
+The owner ran the cached ARMv7 image with:
+```sh
+/sbin/docker run --rm --pull=never --network bridge --platform linux/arm/v7 hello-world
+```
+
+Actual output: **Hello from Docker!**, **BRIDGE Exit-Code: 0**. Before the run `docker0` showed `DOWN`, `NO-CARRIER`; afterwards `docker0` showed `UP`. `/sys/module/veth` was still absent, but the Docker log explicitly recorded successful default-bridge endpoint join:
+
+```text
+10:39:23 sbJoin: gwep4 ''->'3ca3010501f5', gwep6 ''->'' ... net=bridge
+10:39:23 received task-delete event ...
+10:39:23 cleaning up dead shim ...
+```
+
+**Conclusion: PASS for creation of a default-bridge Docker network endpoint and running the offline hello-world image.** A missing `/sys/module/veth` directory does not indicate a practical inability to use bridge networking on this kernel. However hello-world performs no meaningful packet transmission and **does not verify outbound LAN routing, published-port reachability, unpublished-port isolation, or firewall security**. `DOCKER_INSECURE_NO_IPTABLES_RAW` remains a serious caveat.
+
+**Next stage:** test packets over the bridge using a locally available/offline ARMv7 image without publishing any ports; first check whether an existing image contains suitable network clients, and inspect current bridge/network/firewall state. Do not change `bond0` or activate Portainer yet.
