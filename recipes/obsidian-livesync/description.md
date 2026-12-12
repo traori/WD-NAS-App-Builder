@@ -1,0 +1,1 @@
+Compatibility research for an Obsidian Self-hosted LiveSync CouchDB server on the WD My Cloud EX4100 (ARMv7). Not yet installable: official CouchDB images do not support arm/v7, and all runtime binaries must be verified for the NAS's 32-KiB-page environment. The provided preflight is read-only.
