@@ -96,3 +96,13 @@ The current working fork installation was inspected without modifications:
 - **Risk gate unchanged:** upstream `docker_cleanup` still calls firmware `cgroupfs-umount` from the host namespace. No replacement installation should take place until the shutdown/setup mount safety question is resolved and a verified rollback APKG is locally available.
 
 No host IP, hostname, private backup filename, SSH account, full container ID or internal network details are recorded here.
+
+## Backup checkpoint confirmed on NAS (2026-12-12 12:24 CET)
+
+The EX4100 owner ran a cold-backup procedure on the **existing working fork**, **not** an upstream installation. The standard `daemon.json` and EX4100-specific `daemon.ex4100.json` were copied privately. The Portainer CE 2.45.5 container was stopped successfully, its named `portainer_data` volume was archived with an ephemeral, offline `alpine:3.17` ARMv7 container, and Portainer was started successfully again.
+
+Archive listing verification with `tar -tzf` **passed**; the newly created compressed backup was **32.3 KiB** and restricted to owner-only permissions (mode `0600`). After the backup, Portainer reported `Running=true` and restart policy `unless-stopped`. The prior pre-upgrade backup remains preserved.
+
+**Limitations and remaining gates:** This is a verified readable archive, **not** a restore rehearsal. Confirm a locally available, integrity-checked rollback **29.10.2-4 APKG** and verify enough rollback configuration before installing an upstream build. Upstream's use of the WD firmware `cgroupfs-umount` remains an unresolved host-mount safety issue. Do not expose private backup contents, NAS IPs, SSH identities, passwords, or raw logs in GitHub.
+
+**Next safe step:** read-only search for installed/previous `.apkg` packages on NAS and/or confirm a downloadable GitHub Actions artifact; record only the artifact name, source and digest (no personal storage paths). Do not reinstall or reboot yet.
