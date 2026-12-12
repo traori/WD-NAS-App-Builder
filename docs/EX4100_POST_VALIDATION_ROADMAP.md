@@ -349,3 +349,13 @@ The preceding NAS-local checks confirmed **HTTP 200** through `127.0.0.1:18080` 
 The temporary `ex4100-porttest` container and `ex4100-python:porttest` image were still present after the check. Remove only these named test objects once no further tests need them. Keep Portainer autostart disabled pending security review.
 
 **Privacy:** This section deliberately omits all actual user-specific LAN IPs, PC names, MAC addresses and full object IDs.
+
+## Stage 5h — direct container-subnet access attempt from LAN PC (2026-12-12)
+
+The owner ran Windows `Test-NetConnection` against the temporary test container's **internal Docker IPv4 address** and TCP port **8080**. Result: **PingSucceeded=False**, ICMP timeout; **TcpTestSucceeded=False**, TCP connection failed. Previously, NAS-local access to the same container returned HTTP 200, while LAN-PC access through the NAS's loopback-published host port failed.
+
+**Interpretation:** Neither of these two attempted connection paths from the tested LAN PC reached the temporary container. This is the expected outcome, **but it is not proof of Docker/firewall protection against explicitly routed packets**: the LAN PC may lack a route to the Docker subnet, and no attacker-equivalent forwarding path was tested. Missing `iptable_raw` remains unresolved; avoid claims that all container ports are secure or that Portainer is ready for unrestricted LAN publishing.
+
+**Data minimization:** This section omits the NAS/router/PC IPs, individual hostnames, MACs, and full container identifiers. The Docker default internal subnet is an ordinary platform default rather than an identifying LAN address.
+
+**Next:** remove the named temporary test container `ex4100-porttest` and image `ex4100-python:porttest`, ensuring no unrelated Docker objects are touched. Then assess Portainer in a separately controlled phase (image availability, supported ARM architecture, port-binding policy, authentication and Docker socket privileges).
