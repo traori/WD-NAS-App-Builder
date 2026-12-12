@@ -1,5 +1,7 @@
 # EX4100 Docker 29.10.2 WD App integration (experimental)
 
+> **Validated hardware status (2026-12-12, 10:10 CET):** The GitHub-built **Docker 29.10.2-4** package was installed on the EX4100 and passed actual NAS app auto-start, offline ARMv7 `hello-world` (exit 0), clean stop, repeat app start, full WD OS5 reboot, automatic Docker startup and **another offline `hello-world` after reboot** (exit 0). The earlier sections below preserve the chronological engineering diary and include warnings that were accurate *before* installation. See the [current authoritative hardware validation report](EX4100_DOCKER_29_10_2_HARDWARE_VALIDATION.md). **Bridge networking/security and shutdown with running containers remain untested.**
+
 The EX4100 needs an **isolated mount namespace**, because the firmware's `cpu,memory` cgroup-v1 mount is directly at `/sys/fs/cgroup`. The 2026-12-12 09:05 proof of concept ran ARMv7 hello-world with a private namespace, the standard combined cgroup-v1 layout, and Docker's **native** snapshotter. See [diagnostics](EX4100_DOCKER_29_DIAGNOSTICS.md).
 
 ## Design constraints
