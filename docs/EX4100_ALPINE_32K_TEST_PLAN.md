@@ -77,3 +77,14 @@ Read-only ELF header analysis via `docker image save` and Python:
 | alpine:3.25 | lib/ld-musl-armhf.so.1 | 0x0 / 0x0 / 0x1000 | 0x82d6c / 0x83d6c / 0x1000 | **no** |
 
 Conclusion: the current official Alpine 3.25 ARMv7 loader still lacks 32-KiB segment congruence, unlike the working 3.17 reference. This strongly suggests a userspace ELF mapping incompatibility; a 3.25 runtime crash is **not yet tested/proven**. Follow-up: single disposable `docker run --rm --network none --read-only --entrypoint /bin/busybox alpine:3.25 true` without privileges/mounts/ports, check exit code, then isolate loader cause if needed. No changes to Paul's Docker application or existing containers.
+
+## Runtime confirmation — test 08, 2026-12-12 14:28 local
+
+On WD EX4100 using Paul's unchanged Docker 29.10.2-3, official `alpine:3.25` ARMv7 image:
+
+```sh
+docker run --rm --network none --read-only --entrypoint /bin/busybox alpine:3.25 true
+# exit status: 139 (SIGSEGV)
+```
+
+This confirms the Alpine 3.25 minimal runtime failure. No ports, bind mounts, existing container changes, or persistent test containers were involved. Combined with tests 04/07, the Alpine 3.25 musl loader's second PT_LOAD segment has `p_offset=0x82d6c`, `p_vaddr=0x83d6c`, `p_align=0x1000`, failing 32 KiB congruence, unlike Alpine 3.17's corresponding segment. Root-cause hypothesis is strongly supported, but exact crash instruction/load path has not been traced. Next: read-only inspect PT_INTERP and DT_NEEDED to separate BusyBox and musl loader behavior.
