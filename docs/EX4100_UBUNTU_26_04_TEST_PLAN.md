@@ -137,3 +137,16 @@ All report `install ok installed` and architecture `armhf`. Container exit code 
 In isolated read-only `ubuntu:26.04` ARMv7 container on EX4100, `gcc`, `ld`, `make` and `dpkg-buildpackage` all reported **not installed**. `apt-cache=/usr/bin/apt-cache` and `apt-get=/usr/bin/apt-get` are present. Active binary apt sources: `http://ports.ubuntu.com/ubuntu-ports/`, suites `resolute`, `resolute-updates`, `resolute-backports`, `resolute-security`, components `main universe restricted multiverse`. Sources indicated `Types: deb` only; no `deb-src` entries observed.
 
 `dpkg -L libacl1` confirmed `/usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302`, symlink `libacl.so.1`, documentation. Container exit code 0. No compiler or build dependencies were installed and no existing services changed. Next check source package availability and select a reproducible, isolated build strategy; apt source retrieval would need enabling deb-src within a disposable build environment. Prior Test 22 shows this image's cp/mv/tar depend on currently invalid libacl, so installing toolchain packages on-device could fail during maintainer scripts and should not be attempted on the NAS without a carefully isolated plan.
+
+## Test 28 — Ubuntu 26.04 ARMv7 loader verified (2026-12-12 15:56 local)
+
+In disposable read-only `ubuntu:26.04` ARMv7 container on EX4100:
+
+- `/lib/ld-linux-armhf.so.3 -> arm-linux-gnueabihf/ld-linux-armhf.so.3`.
+- `/usr/lib/arm-linux-gnueabihf/ld-linux-armhf.so.3` size 1,111,752 bytes, executable.
+- Loader invoked successfully: `ld.so (Ubuntu GLIBC 2.43-2ubuntu2.7)`, exit code **0**.
+- `libacl1:armhf 2.3.2-2` and `libc6:armhf 2.43-2ubuntu2.7` confirmed.
+
+### Experimental libacl rebuild workflow prepared
+
+Manual workflow: `.github/workflows/ex4100-libacl-armv7-32k.yml` (added in commit `b0ba9187b036934d3a17363b4eb023ec9d34a0e0`). Uses GitHub-hosted Ubuntu 24.04 runner and ARMHF cross-compiler to compile upstream acl 2.3.2, setting `-Wl,-z,max-page-size=65536`; statically audits the resulting ELF32 ARM PT_LOAD segments for 32-KiB congruence before uploading an **experimental artifact**. It does NOT run on NAS, replace binaries, change official Ubuntu or build a Debian/Ubuntu package. **Workflow is prepared but has not been executed or validated.** Upstream acl tarball is not the identical Ubuntu-patched 2.3.2-2 source; ABI/symbol/dependency compatibility still needs verification before a container-only runtime trial. Pin/verify source checksum before relying on artifact in production.
