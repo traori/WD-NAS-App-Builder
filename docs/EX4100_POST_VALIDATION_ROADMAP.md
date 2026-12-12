@@ -359,3 +359,11 @@ The owner ran Windows `Test-NetConnection` against the temporary test container'
 **Data minimization:** This section omits the NAS/router/PC IPs, individual hostnames, MACs, and full container identifiers. The Docker default internal subnet is an ordinary platform default rather than an identifying LAN address.
 
 **Next:** remove the named temporary test container `ex4100-porttest` and image `ex4100-python:porttest`, ensuring no unrelated Docker objects are touched. Then assess Portainer in a separately controlled phase (image availability, supported ARM architecture, port-binding policy, authentication and Docker socket privileges).
+
+## Stage 5i — HTTP port-test cleanup PASS (2026-12-12 10:52:39 CET)
+
+The owner stopped and removed the named `ex4100-porttest` container and removed the temporary image `ex4100-python:porttest`, with successful deletion of its imported image. After cleanup: **zero Docker containers**, only the preexisting `hello-world:latest` image remains, and Docker 29.10.2 with `native` storage is running. Overall SSH exit code: **0**. No Portainer startup, bond configuration change, Docker app replacement or manual firewall change took place.
+
+**Next stage: Portainer readiness.** The NAS has no usable Internet access. The original `start.sh` still auto-creates `portainer/portainer-ce:2.45.2` with `-p 9000:9000 -p 9443:9443` on other WD models, whereas EX4100 intentionally skips that block. Do **not** simply remove the skip: first confirm a locally available, architecture-compatible Portainer image and establish deliberate port-binding/authentication/security policy, considering missing `iptable_raw` and privileged Docker socket access. Prefer private loopback binding and a separately authenticated/protected access path if deployment is later approved. Preserve data volumes and do not assume the temporary CI artifact ZIP remains available indefinitely.
+
+**Privacy:** No user-specific NAS/PC/router addresses, MACs or full container IDs are included in this entry.
