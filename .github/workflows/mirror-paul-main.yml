@@ -1,0 +1,46 @@
+name: Mirror upstream Paul main
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror-paul-main
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch upstream without running upstream code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git init -q repo
+          cd repo
+          git remote add upstream https://github.com/paul-norman/WD-NAS-App-Builder.git
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+          git fetch --no-tags --depth=1 upstream refs/heads/main
+          UPSTREAM_SHA="$(git rev-parse FETCH_HEAD)"
+          CURRENT_SHA="$(git ls-remote origin refs/heads/mirror/paul-main | cut -f1)"
+
+          echo "Upstream main SHA: ${UPSTREAM_SHA}"
+          echo "Current mirror SHA: ${CURRENT_SHA:-not created}"
+
+          if [ "${UPSTREAM_SHA}" = "${CURRENT_SHA}" ]; then
+            echo "Mirror already current."
+            exit 0
+          fi
+
+          # Dedicated read-only mirror branch only; NEVER update main or fix/*.
+          # Force is required only if upstream rewrites its own history.
+          git push --force origin "${UPSTREAM_SHA}:refs/heads/mirror/paul-main"
+          echo "Mirror updated to ${UPSTREAM_SHA}"
