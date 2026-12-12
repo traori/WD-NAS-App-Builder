@@ -57,3 +57,11 @@ docker run --rm --platform linux/arm/v7 --network none --read-only --entrypoint 
 Observed: `SHELL_OK`; `PRETTY_NAME="Ubuntu 26.04.1 LTS"`; `uname -m=armv7l`; `getconf PAGESIZE=32768`; dynamic loader `ld.so (Ubuntu GLIBC 2.43-2ubuntu2.7)`, glibc version 2.43; **container exit code 0**. No network, host mounts, privileges, published ports, or persistent test containers. No change to Docker app, existing containers, Portainer or Nginx.
 
 **Interpretation:** Ubuntu 26.04.1 LTS official ARMv7 image's basic shell, core utilities and glibc loader can execute under WD's 32 KiB page-size kernel. Alongside test 14, sampled ELF PT_LOAD segments were 64 KiB-aligned and congruent. This establishes core runtime compatibility of the tested image, **not blanket compatibility of every Ubuntu package or third-party application**. Unlike the reported Ubuntu 24.04 results on QNAP, this 26.04.1 result is verified specifically on WD EX4100. Next steps: share result with Paul; select narrowly scoped additional application tests only if needed.
+
+## Test 16 — QNAP 32K web-base image successfully starts on WD EX4100 (2026-12-12 15:25 local)
+
+Image: `ghcr.io/laroy-sh/qnap-web-base:latest`; pulled with `--platform linux/arm/v7`, reported digest `sha256:d5274041af69cc950feba6f5c1be6d5b164bba81321b988c770575ea4a25d828`.
+
+Test invocation used a disposable container with `--rm --platform linux/arm/v7 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 128m --entrypoint /bin/sh` and shell commands `echo SHELL_OK; cat /etc/os-release; uname -m; getconf PAGESIZE; nginx -v`.
+
+Observed: `SHELL_OK`, `Ubuntu 22.04.5 LTS`, `armv7l`, `32768`, `nginx version: nginx/1.18.0 (Ubuntu)`, **container exit code 0**. This independently verifies the QNAP project's base image shell and nginx version invocation on WD EX4100. It does NOT yet demonstrate nginx serving requests or compatibility of the project's other application images. Existing Docker/Portainer/Nginx deployment unchanged.
