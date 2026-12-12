@@ -469,3 +469,20 @@ The owner pulled `alpine:3.22` successfully using explicit `--platform linux/arm
 The successful Docker Hub pull happened on the NAS itself and does not prove outbound network connectivity from inside containers. Existing Portainer CE 2.45.5 continued running with `unless-stopped` and localhost-only HTTPS mapping; the old 2.45.2 container remained stopped. No persistent test container was left. SSH diagnostic exit 0 only because the shell script did not fail-fast after the nested exit-139 results.
 
 **Next safe tests:** `docker run --rm --network none --platform linux/arm/v7 alpine:3.22 /bin/echo ...`, `/bin/sh -c 'echo ...'`, `/bin/busybox ...` and compare against a bridge-network echo. Record exit codes and Docker security options read-only. Avoid restarting Docker/Portainer or weakening seccomp without a reason. Do not post LAN IPs, SSH names, raw logs or full image/container IDs.
+
+## Stage 7b — Alpine 3.22 crashes even with network disabled (2026-12-12 12:06 CET)
+
+Read-only/temporary container commands on the existing stable EX4100 Docker app:
+
+| Image platform | Network | Entrypoint / test | Exit |
+| --- | --- | --- | --- |
+| Alpine 3.22, linux/arm/v7 | none | /bin/echo | 139 |
+| Alpine 3.22, linux/arm/v7 | none | /bin/sh -c echo | 139 |
+| Alpine 3.22, linux/arm/v7 | none | /bin/busybox --help | 139 |
+| Alpine 3.22, linux/arm/v7 | bridge | /bin/echo | 139 |
+
+Docker info shows `SecurityOptions=["name=seccomp,profile=builtin"]`. Portainer CE 2.45.5 remains running with `unless-stopped` and stable localhost HTTPS mapping.
+
+**Conclusion:** The previous Alpine DNS and HTTPS probes **cannot** diagnose network because basic Alpine processes consistently fail before doing any networking. Exit 139 conventionally means SIGSEGV. Possible causes (not confirmed): Alpine userspace/ELF loading incompatible with ARM kernel page-size / ABI, image-specific runtime/library fault, or another container runtime restriction. Similar Alpine 3.18+ SIGSEGV behavior has been reported on some **QNAP** ARM models with 32 KiB kernel pages (https://github.com/alpinelinux/docker-alpine/issues/342), but that is **not evidence** that this WD EX4100 has such a page size.
+
+**Next diagnostics, no host changes:** check host `getconf PAGESIZE` or `getconf PAGE_SIZE` and `/proc/meminfo`; compare `alpine:3.17`, `alpine:3.18`, and 3.22 using `--network none` and simple echo before testing network; confirm fetched images are ARM/v7 and record exit codes. Keep default seccomp and no privileged execution. If all Alpine fail, collect container state/error and kernel fault hints without exposing private info. Do not claim Docker bridge is broken until actual network-capable userspace works. Older Alpine tags are for isolated diagnosis only, not for long-term apps.
