@@ -45,3 +45,15 @@ Read-only analysis of local official `ubuntu:26.04` ARMv7 OCI image layers using
 | `usr/lib/arm-linux-gnueabihf/libc.so.6` | `0x0 / 0x0 / 0x10000` | `0x11e818 / 0x12e818 / 0x10000` | Yes |
 
 Bash and Dash PT_INTERP: `/lib/ld-linux-armhf.so.3`; `usr/bin/sh` is a symlink to dash, `usr/lib/ld-linux-armhf.so.3` points to arm-linux-gnueabihf loader. Four ELF binaries examined. Unlike official Alpine 3.25 musl loader, all four examined Ubuntu files have 64 KiB p_align and 32 KiB congruence. This is encouraging but does **not** establish working runtime or universal compatibility of Ubuntu packages. Next: isolated, one-shot `docker run --rm --network none --read-only --entrypoint /bin/sh ubuntu:26.04 -c '...'` with no ports, volumes or privileges.
+
+## Test 15 result — 2026-12-12 14:53 local — SUCCESS
+
+On WD My Cloud EX4100 running Paul's unmodified Docker Engine 29.10.2, official `ubuntu:26.04` `linux/arm/v7` image started successfully in an isolated disposable container:
+
+```sh
+docker run --rm --platform linux/arm/v7 --network none --read-only --entrypoint /bin/sh ubuntu:26.04 -c 'echo SHELL_OK; cat /etc/os-release; uname -m; getconf PAGESIZE; /lib/ld-linux-armhf.so.3 --version'
+```
+
+Observed: `SHELL_OK`; `PRETTY_NAME="Ubuntu 26.04.1 LTS"`; `uname -m=armv7l`; `getconf PAGESIZE=32768`; dynamic loader `ld.so (Ubuntu GLIBC 2.43-2ubuntu2.7)`, glibc version 2.43; **container exit code 0**. No network, host mounts, privileges, published ports, or persistent test containers. No change to Docker app, existing containers, Portainer or Nginx.
+
+**Interpretation:** Ubuntu 26.04.1 LTS official ARMv7 image's basic shell, core utilities and glibc loader can execute under WD's 32 KiB page-size kernel. Alongside test 14, sampled ELF PT_LOAD segments were 64 KiB-aligned and congruent. This establishes core runtime compatibility of the tested image, **not blanket compatibility of every Ubuntu package or third-party application**. Unlike the reported Ubuntu 24.04 results on QNAP, this 26.04.1 result is verified specifically on WD EX4100. Next steps: share result with Paul; select narrowly scoped additional application tests only if needed.
