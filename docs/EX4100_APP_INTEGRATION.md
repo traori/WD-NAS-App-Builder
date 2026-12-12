@@ -57,3 +57,27 @@ The NAS owner ran the read-only inspection over SSH, exit code 0:
 - Persistent `_docker` directory exists; existing data untouched.
 
 **Review finding:** the initial prototype's keeper `exec busybox sleep ...` does not retain an `ex4100-keeper` command-line marker; the current `keeper_pid` identity check therefore cannot validate it. Do not execute or package the prototype until fixed and tested. Another hazard is that the current daemon stop scans all containerd processes; it must not kill unrelated services. Continue with read-only BusyBox command-syntax and available process/mount identity checks before any WD app activation.
+
+## BusyBox option verification — 2026-12-12 09:10:09 CET
+
+Read-only NAS SSH output confirms BusyBox **1.30.1** at `/bin/busybox` supports:
+
+- `unshare -m` and `--propagation private`
+- `nsenter -t PID -m`
+- `sleep`
+
+PID 1 and the SSH shell both still show `mnt:[4026531840]`. The prototype keeper identity check has been adjusted to use a recorded mount namespace identity and BusyBox sleep argv (not the vanished `ex4100-keeper` argv after `exec`). This is **code review only**, not a runtime test. There is still no approval to activate it.
+
+### Next test (safe, no remount and no daemon)
+
+```sh
+echo "=== NSENTER READ-ONLY TEST ==="
+busybox nsenter -t 1 -m /bin/sh -c 'readlink /proc/self/ns/mnt; grep cgroup /proc/self/mounts'
+echo "=== PRIVATE UNSHARE READ-ONLY TEST ==="
+busybox unshare -m --propagation private /bin/sh -c 'echo "child namespace:"; readlink /proc/self/ns/mnt; echo "child cgroup mounts:"; grep cgroup /proc/self/mounts'
+echo "=== ORIGINAL HOST NAMESPACE ==="
+readlink /proc/self/ns/mnt
+grep cgroup /proc/self/mounts
+```
+
+The `unshare` invocation creates a short-lived mount namespace; `--propagation private` changes propagation **within that private namespace only**. No cgroup unmount, tmpfs mount, Docker daemon or persistent data change is performed.
