@@ -65,3 +65,17 @@ Image: `ghcr.io/laroy-sh/qnap-web-base:latest`; pulled with `--platform linux/ar
 Test invocation used a disposable container with `--rm --platform linux/arm/v7 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 128m --entrypoint /bin/sh` and shell commands `echo SHELL_OK; cat /etc/os-release; uname -m; getconf PAGESIZE; nginx -v`.
 
 Observed: `SHELL_OK`, `Ubuntu 22.04.5 LTS`, `armv7l`, `32768`, `nginx version: nginx/1.18.0 (Ubuntu)`, **container exit code 0**. This independently verifies the QNAP project's base image shell and nginx version invocation on WD EX4100. It does NOT yet demonstrate nginx serving requests or compatibility of the project's other application images. Existing Docker/Portainer/Nginx deployment unchanged.
+
+## Test 20 — Ubuntu 26.04 32-KiB streaming ELF audit (2026-12-12 15:38 local)
+
+Official `ubuntu:26.04` ARMv7 image ID `sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd` examined directly on WD EX4100 using the streaming checker v0.2 (Test 19's fixed-commit copy):
+
+```sh
+python3 /tmp/ex4100_check_image_v02.py ubuntu:26.04 --page-size 32768 --limit 10
+```
+
+Exit code **0**, `layers_examined=2`, `elf_files=684`, `elf32_arm=684`, `incongruent=1`, no other warnings, no truncated result. Sole detected problem:
+
+`usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302`: ARM ELF32 DYN, second PT_LOAD `p_offset=19988`, `p_vaddr=24084`, `p_align=4096`, difference 4096, **not congruent modulo 32768**. This 4-KiB alignment is a strong incompatibility warning for this ACL library; real-world load failure not yet confirmed. The other **683 ELF files** have no detected segment congruence issue in this scan. This does **not** certify their overall runtime compatibility or all possible Ubuntu packages. Basic Ubuntu shell/glibc functionality previously verified with exit 0 in Test 15.
+
+Next step: isolated direct dynamic loader test for `libacl.so.1.1.2302` and check its dependencies, with `docker run --rm --network none --read-only`; no existing NAS deployments modified. Consider documenting any resulting crash to upstream Ubuntu, and evaluate whether libacl is required for target services.
