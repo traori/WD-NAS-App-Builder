@@ -122,3 +122,11 @@ SSH exit code: 0
 ```
 
 **Stage 2: COMPLETE / PASS.** Live memory-limit adjustment works in both directions. The original NAS memory allocation is restored. Next stage: exercise the **Restart Docker** button in the WD OS5 dashboard, initially with zero running containers. Check namespace process identity, daemon connectivity, memory quota, host mount integrity, and an offline local `hello-world` after restart. Do not combine with Portainer/network feature changes.
+
+## Stage 3 — WD OS5 UI Restart button already exercised (owner clarification, 2026-12-12)
+
+The owner explicitly clarified that the **Restart Docker button in the WD OS5 web management interface** had **already been used**. Do not instruct the owner to repeat the dashboard restart merely because the previous diagnostics were collected through SSH. Combined with the documented successful stop/start, reboot and container tests, **mark the dashboard restart UI action as exercised**.
+
+**Evidence boundary:** This correction is based on the owner's direct confirmation; no separately captured before/after PID and namespace diagnostic specifically tagged to the button click is available. The previously documented successful daemon/namespace/container tests remain independently confirmed.
+
+**Next stage:** test controlled shutdown of a running container and restart-policy recovery, using an already available offline image and only after checking that no important containers are running.
