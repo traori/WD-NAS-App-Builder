@@ -401,3 +401,11 @@ The owner completed Portainer's initial administrator setup through the **Window
 Portainer UI announces **2.45.5 available** while **2.45.2** is installed. Proposed next step is first verify/pull the `linux/arm/v7` 2.45.5 image, then create a private **cold backup** of `portainer_data` while the Portainer container is stopped, and recreate the container with exactly the same loopback HTTPS mapping, Docker socket and named volume. Do not remove the volume, copy credentials into logs, or alter the WD app autostart during this change. Preserve potential rollback path, noting the database may be migrated by the newer version.
 
 Privacy: exclude NAS/PC addresses, credentials, actual setup token and any full container IDs.
+
+## Stage 6e — Portainer CE 2.45.5 ARMv7 image staged (2026-12-12 11:17 CET)
+
+A direct `docker pull --platform linux/arm/v7 portainer/portainer-ce:2.45.5` on the NAS succeeded. Image inspection showed `OS=linux`, `Architecture=arm`, `Variant=v7`. Docker reports image disk usage **589 MB**, content size **43.1 MB**. The preexisting Portainer 2.45.2 container was still running, with the single HTTPS binding `127.0.0.1:19443->9443/tcp`; its `portainer_data` named volume exists using the local volume driver. No update, volume migration, or change to WD app autostart has occurred yet.
+
+**Next stage:** stop the old container, save a private cold tar backup of the named volume, verify the archive, and only then recreate Portainer 2.45.5 with identical volume/socket/network bindings. Keep the 2.45.2 image for rollback; old data may not be backwards-compatible after newer-version migration. Backup contains credentials/configuration, must be root-only and must never be uploaded to a public GitHub repository.
+
+Privacy: exclude user's LAN IPs, SSH names, complete image hashes and secrets.
