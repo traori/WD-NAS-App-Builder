@@ -331,3 +331,21 @@ The Python executable required a mounted module library directory and `LD_LIBRAR
 **Result: PASS for actual TCP HTTP service and NAS-local published-port NAT**, but **LAN-side access protection is NOT YET VERIFIED**. `route_localnet=1` on the Docker bridge, missing `iptable_raw` and an empty `DOCKER-USER` chain are important reasons not to infer safe isolation from the loopback binding alone. The test container is still running. Next check TCP port 18080 from a *separate LAN host* using the NAS's ordinary LAN address; expected result for a loopback-only binding is no connection. Keep the porttest container for this test and avoid exposing Portainer.
 
 **Privacy:** This entry intentionally omits the owner's NAS/router IPs, MACs, full image/container IDs, SSH user names and raw logs.
+
+## Stage 5g — LAN client cannot reach loopback-published TCP port (2026-12-12 10:49 CET)
+
+The owner executed **Windows PowerShell** `Test-NetConnection` from a separate computer on the same LAN, targeting the NAS's normal LAN address and temporary published TCP port **18080**. **Privacy-safe results**:
+
+```text
+NAS host reachable by ICMP ping: True
+TCP connect to NAS LAN address, port 18080: Failed
+TcpTestSucceeded: False
+```
+
+The preceding NAS-local checks confirmed **HTTP 200** through `127.0.0.1:18080` and **HTTP 200** directly to the Docker container's internal port 8080. Docker published `127.0.0.1:18080 -> 8080/tcp` and its NAT chain contained a destination-address-specific loopback rule.
+
+**Conclusion: PASS for ordinary access isolation of this loopback-published port from the tested separate LAN computer.** It does **not** establish resistance to directly routed container-subnet access, alternative interfaces, or unusual L2 paths; the `iptable_raw` kernel table is still absent and `DOCKER_INSECURE_NO_IPTABLES_RAW` remains enabled. Do not equate this with a general Docker network-security certification.
+
+The temporary `ex4100-porttest` container and `ex4100-python:porttest` image were still present after the check. Remove only these named test objects once no further tests need them. Keep Portainer autostart disabled pending security review.
+
+**Privacy:** This section deliberately omits all actual user-specific LAN IPs, PC names, MAC addresses and full object IDs.
