@@ -36,3 +36,9 @@ Davor `docker login ghcr.io -u traori` interaktiv vornehmen; dazu ist ein geeign
 ## Grenzen
 
 Nur die Grundfunktionen und `libacl` wurden auf dem 32-KiB-Kernel getestet. Calibre-Web, APT/Python und weitere ARMv7-Pakete sind noch nicht validiert. Bestehende produktive NAS-Container nicht anfassen.
+
+## GitHub Actions: build and publish to GHCR without a personal token
+
+The separate workflow [`ex4100-ubuntu-26.04-ghcr.yml`](../../.github/workflows/ex4100-ubuntu-26.04-ghcr.yml) automatically cross-builds `attr` and `libacl`, validates ARM ELF32 32-KiB-congruent PT_LOAD segments, assembles and smoke-tests a new ARMv7 Ubuntu image, and **only then** uses GitHub's built-in `GITHUB_TOKEN` (`packages: write`) to push to `ghcr.io/traori/ex4100-ubuntu:26.04-32k`. It does not need any personal access token. The publish workflow operates only in the experimental test branch, and the original on-NAS image remains untouched.
+
+Initial workflow run: [48993098191](https://github.com/traori/WD-NAS-App-Builder/actions/runs/48993098191). **Do not assume it succeeded or that the image is in GHCR until the run reports success**. GHCR package visibility defaults can be private; a logged-in owner can change visibility in the package settings after publication if desired. Docker image digest and ID may differ from the locally built NAS reference due to rebuilding.
