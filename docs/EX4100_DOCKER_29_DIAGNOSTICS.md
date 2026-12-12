@@ -1,0 +1,226 @@
+# WD My Cloud EX4100 (OS5): Docker 29.10.x diagnosis
+
+**Updated:** 2026-12-12 08:53 Europe/Berlin  
+**Status:** UNRESOLVED — Docker container execution is **not yet working**.  
+**Related:** [Fork issue #2](https://github.com/traori/WD-NAS-App-Builder/issues/2) · [Upstream issue #113](https://github.com/paul-norman/WD-NAS-App-Builder/issues/113) · [Experimental PR #1](https://github.com/traori/WD-NAS-App-Builder/pull/1)
+
+> Real tests on a WD My Cloud EX4100, executed by the NAS owner using SSH, with ChatGPT assistance in generating commands and interpreting logs. This document distinguishes tested results from hypotheses. **Do not treat the experiments as a production-ready solution.**
+
+## 1. Environment
+
+| Property | Value |
+|---|---|
+| NAS | WD My Cloud EX4100, WD OS5 |
+| CPU/RAM | ARMv7, 2 CPU cores, ~2 GiB RAM |
+| Kernel | 4.14.22-armada-18.09.3 |
+| Docker Engine | 29.10.1 (initial fork tests); 29.10.2 (official upstream package installed over it on Dec 12) |
+| containerd | 2.4.2 (29.10.1); 2.4.3 (29.10.2) |
+| runc | 1.5.3 (initial tests; not reverified after upgrade) |
+| cgroups | v1, combined cpu,memory hierarchy |
+| Persistent Docker root | /mnt/HD/HD_a2/Nas_Prog/_docker |
+| Installed Docker app | /mnt/HD/HD_a2/Nas_Prog/docker |
+| App log | /tmp/debug_apkg |
+| Dockerd log | /mnt/HD/HD_a2/Nas_Prog/_docker/docker.log |
+| Managed containerd config | /var/run/docker/containerd/containerd.toml |
+
+No successful container start has been demonstrated. No full uninstall or database removal was reported.
+
+## 2. Firmware cgroup layout
+
+WD mounts the shared CPU/memory hierarchy **directly** at /sys/fs/cgroup (rather than in subfolders):
+
+~~~text
+cgroup /sys/fs/cgroup cgroup rw,relatime,cpu,memory 0 0
+~~~
+
+Initially, the devices controller was enabled but unmounted. A troubleshooting mount added it at /run/docker-cgroups/devices. Host mountinfo later showed:
+
+~~~text
+20 17 0:17 / /sys/fs/cgroup rw,relatime - cgroup cgroup rw,cpu,memory
+36 15 0:24 / /run/docker-cgroups/devices rw,relatime - cgroup cgroup rw,devices
+/proc/self/cgroup:
+46:devices:/
+1:cpu,memory:/
+~~~
+
+The host cgroup root contains system processes including PID 1; host and SSH session used mount namespace mnt:[4026531840]. No cgroup subdirectories were visible in the later test. **Never unmount /sys/fs/cgroup in the host mount namespace during debugging.**
+
+## 3. Docker 29.10.1 experimental progression (Dec 11)
+
+1. Initial dockerd failure: **Devices cgroup isn't mounted**.
+2. Mounting devices at /run/docker-cgroups/devices allowed daemon startup, but hello-world returned **runc create failed: mountpoint for devices not found**.
+3. Also mounting devices at /sys/fs/cgroup/devices changed the error to **mkdir /sys/fs/devices: operation not permitted**.
+4. EX4100 overlayfs snapshot failed with **no such device**. Explicitly configuring containerd snapshotter with "storage-driver": "native" made docker info report native (io.containerd.snapshotter.v1).
+5. First private mount namespace attempt *covered* the existing /sys/fs/cgroup with tmpfs, leaving the original mount visible underneath in mountinfo; hello-world failed:
+
+~~~text
+runc create failed: unable to apply cgroup configuration:
+failed to write <pid>: open /sys/fs/cgroup/cgroup/docker/<container-id>/cgroup.procs:
+no such file or directory
+~~~
+
+In that test dockerd used namespace mnt:[4026532257], and /proc/<dockerd pid>/cgroup included 1:cpu,memory:/docker.
+
+[Paul Norman explained the runc path discovery issue in issue #2](https://github.com/traori/WD-NAS-App-Builder/issues/2#issuecomment-7631016142): simply covering the firmware's top-level cgroup mount is insufficient; the original mount remains in mountinfo.
+
+## 4. Official Docker 29.10.2 installation: setup fails (Dec 12 07:21)
+
+The **upstream** 29.10.2 package was installed over the earlier version. Docker client reported 29.10.2 but no daemon/socket. The official daemon.sh setup's mount_cgroups() attempts to unmount /sys/fs/cgroup in the original host namespace and fails:
+
+~~~text
+2026-12-12 07:21:04 docker/daemon.sh Setting up cgroup
+2026-12-12 07:21:04 docker/daemon.sh Unmounting the cgroup hierarchy at /sys/fs/cgroup (it is mounted again below, in its own folder)
+2026-12-12 07:21:04 docker/daemon.sh ERROR: could not unmount /sys/fs/cgroup
+2026-12-12 07:21:04 docker/daemon.sh Starting Docker
+2026-12-12 07:21:04 docker/daemon.sh Docker is not yet setup
+2026-12-12 07:21:04 docker/daemon.sh Docker is not setup! Run docker/daemon.sh setup
+~~~
+
+The exact OS reason for the **host-namespace** unmount failure was not captured. The official app notes no EX4100-specific overlay or iptable_raw kernel modules are built. Its installed daemon.json (as observed after upgrade) contains containerd-snapshotter=true, userland-proxy=false, json-file logs, but does **not** explicitly set native storage-driver.
+
+## 5. Confirmed: isolated unmount works (Dec 12 08:43)
+
+A private mount namespace was created by BusyBox unshare. The following succeeded **inside the namespace**:
+
+~~~sh
+busybox unshare -m sh -c '
+  mount --make-rprivate / || exit 1
+  umount /sys/fs/cgroup
+  echo "unmount status: $?"
+  grep cgroup /proc/self/mounts
+'
+~~~
+
+Result: **umount exit code 0**. Outside the namespace, the original /sys/fs/cgroup mount was unchanged and visible. This proves an isolated unmount is possible; it **does not** prove Docker can run containers or all daemon side effects are isolated.
+
+## 6. Confirmed: standard layout can be built in private namespace (08:44)
+
+After private propagation and unmounting WD's root cgroup, the test executed:
+
+~~~sh
+mount -t tmpfs -o mode=0755 tmpfs /sys/fs/cgroup
+mkdir -p /sys/fs/cgroup/cpu,memory /sys/fs/cgroup/devices
+mount -t cgroup -o cpu,memory cgroup /sys/fs/cgroup/cpu,memory
+mount -t cgroup -o devices cgroup /sys/fs/cgroup/devices
+ln -s cpu,memory /sys/fs/cgroup/cpu
+ln -s cpu,memory /sys/fs/cgroup/memory
+~~~
+
+Inside the namespace, the result was:
+
+~~~text
+tmpfs /sys/fs/cgroup tmpfs rw,relatime,mode=755 0 0
+cgroup /sys/fs/cgroup/cpu,memory cgroup rw,relatime,cpu,memory 0 0
+cgroup /sys/fs/cgroup/devices cgroup rw,relatime,devices 0 0
+cpu -> cpu,memory
+memory -> cpu,memory
+memory.limit_in_bytes at hierarchy root: 70368744144896
+devices.list: a *:* rwm
+~~~
+
+Outside, WD's original mounts were preserved. Root memory.limit_in_bytes is effectively unlimited; the Docker child cgroup limit is a separate setting.
+
+## 7. Official dockerd starts further in corrected private namespace (08:45)
+
+The test additionally unmounted the old /run/docker-cgroups/devices **inside its test namespace**, then rebuilt the proper hierarchy and ran the installed official daemon.sh start. The shell's set -e exited before docker info / hello-world, because the daemon later exited.
+
+App log:
+
+~~~text
+08:45:33 Docker is setup
+08:45:33 Total RAM: 2084096 KB
+08:45:33 Creating /sys/fs/cgroup/memory/docker
+08:45:33 Docker quota: 687751 KB (33%)
+08:45:33 Set memory quota for docker: 704249856
+08:45:33 WARNING: no iptables raw table (iptable_raw module), so Docker runs without its direct access filtering
+08:45:33 Image storage: containerd with native (no overlay module: every image layer is a full copy)
+08:45:33 Starting dockerd
+08:45:49 Docker exited during startup
+~~~
+
+Managed containerd 2.4.3 spawned, but Docker daemon reported:
+
+~~~text
+2026-12-12T08:45:44 level=warning msg="waiting for response from boltdb open" plugin=bolt
+2026-12-12T08:45:49 level=info msg="Daemon shutdown complete" error="failed to start containerd: timeout waiting for containerd to start"
+failed to start containerd: timeout waiting for containerd to start
+~~~
+
+**Interpretation:** Correct cgroup mounting is sufficient to let official dockerd 29.10.2 proceed to managed containerd startup; the latter times out during metadata opening. The cause (locks, metadata, runtime configuration, timing, filesystem or other factors) is **not proven**. No runc/container run has been tested with this corrected layout because the daemon did not become ready.
+
+## 8. Metadata and independent containerd checks (08:48–08:52)
+
+Observed:
+
+- Filesystem /dev/md1 at /mnt/HD/HD_a2 is ext4, with approximately 37.7 TB free at inspection.
+- No active dockerd or containerd when checked after the failed start.
+- RAM ~2 GiB total; free/available resources were not obviously exhausted.
+- Persistent metadata:
+  - containerd/daemon/io.containerd.metadata.v1.bolt/meta.db: 2 MiB.
+  - containerd/daemon/io.containerd.snapshotter.v1.native/metadata.db: 512 KiB.
+  - containerd/daemon/io.containerd.snapshotter.v1.overlayfs/metadata.db: 512 KiB.
+- Read-only dd of the 2 MiB meta.db succeeded: **2097152 bytes in 0.028123 seconds (71.1 MB/s)**. Read speed does *not* prove BoltDB logical integrity or absence of blocking locks.
+
+Docker's managed containerd config at /var/run/docker/containerd/containerd.toml specified version=2, root at persistent containerd/daemon, state at /var/run/docker/containerd/daemon, disabled CRI plugins, and GRPC socket at /var/run/docker/containerd/containerd.sock.
+
+A *separate* containerd 2.4.3 process was tested against a fresh root, fresh state and separate Unix socket, using **default configuration** (thus **not exactly the same config** as Docker-managed containerd):
+
+~~~sh
+TEST="/mnt/HD/HD_a2/Nas_Prog/_docker/containerd-test-$$"
+STATE="/run/containerd-test-$$"
+mkdir -p "$TEST/root" "$STATE"
+containerd --root "$TEST/root" --state "$STATE" \
+  --address "$STATE/containerd.sock" --log-level debug \
+  > "$TEST/containerd.log" 2>&1 &
+PID=$!
+sleep 25
+kill "$PID"
+wait "$PID" 2>/dev/null
+~~~
+
+It succeeded:
+
+~~~text
+2026-12-12T08:51:24.731437657+01:00 level=info msg="containerd successfully booted in 0.639146s"
+2026-12-12T08:51:49.066154832+01:00 level=debug msg="received signal" signal=terminated
+~~~
+
+This proves containerd itself can start on the EX4100 with fresh data; it does not isolate a single root cause for the Docker-managed startup timeout.
+
+**Temporary test directory:** /mnt/HD/HD_a2/Nas_Prog/_docker/containerd-test-5153 (removal not reported).
+
+At 08:53 a shell attempted to **execute** the metadata .db path, causing \`Permission denied\` and exit code 126. That is a shell command error, **not** evidence that reading the database is forbidden or that the file is corrupt. Do not chmod, delete or run database files.
+
+## 9. Remaining tasks — not yet performed
+
+1. Reproduce the managed containerd startup on a **copy** of the existing metadata with separate root/state/socket, while keeping the managed containerd configuration matched. Compare it to a clean root under the **same configuration**. Do not modify original metadata.
+2. Identify whether metadata locks, state, plugin setup, mount effects or timeout cause the startup stall. Do not infer corruption solely from a timeout.
+3. Once daemon remains alive, use an already downloaded local ARMv7 hello-world image with --network none to verify runc/cgroup path resolution.
+4. For packaging, consider an ARM-specific **opt-in** private mount namespace lifecycle for dockerd + child runtimes, preserving the original WD system mounts and ensuring cleanup.
+5. Confirm the effective snapshotter is native. The upstream 29.10.2 package did not explicitly set it in daemon.json.
+6. Verify container networking security before production use: no iptable_raw on EX4100 means Docker's direct-access filtering is disabled; unpublished container ports may be reachable.
+7. Test restart/reboot behavior and Portainer only **after** hello-world works.
+
+## 10. Outcome checklist
+
+- [x] Kernel supports required cgroup v1 CPU/memory and devices.
+- [x] Private mount namespace and private propagation available.
+- [x] WD's cgroup mount can be removed inside the test namespace while the host mount remains.
+- [x] Standard combined CPU/memory, symlinks, and devices layout works in test namespace.
+- [x] Official 29.10.2 daemon start recognizes cgroups and sets 33% child memory quota.
+- [x] Dockerd spawns managed containerd 2.4.3.
+- [x] Independent containerd 2.4.3 starts against clean data (0.639s).
+- [ ] Docker-managed containerd starts reliably against Docker's real settings/data.
+- [ ] Docker daemon stays up and reports effective native snapshotter.
+- [ ] hello-world container runs.
+- [ ] Network isolation verified, including no iptable_raw.
+- [ ] Boot/restart persistence and safe cleanup proven.
+- [ ] Fully tested, production-suitable EX4100 package available.
+
+## References
+
+- [Fork issue #2](https://github.com/traori/WD-NAS-App-Builder/issues/2)
+- [Paul Norman's explanation](https://github.com/traori/WD-NAS-App-Builder/issues/2#issuecomment-7631016142)
+- [Upstream issue #113](https://github.com/paul-norman/WD-NAS-App-Builder/issues/113)
+- [Experimental PR #1](https://github.com/traori/WD-NAS-App-Builder/pull/1)
+- [Upstream Docker 29.10.2 release](https://github.com/paul-norman/WD-NAS-App-Builder/releases/tag/docker-v29.10.2)
