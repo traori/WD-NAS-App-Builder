@@ -375,3 +375,11 @@ NAS Docker Engine **29.10.2**, ARMv7l architecture, `native` storage driver. No 
 **Correction to earlier offline assumption:** The NAS **does have direct Internet connectivity**. NAS-side read-only checks confirmed external DNS lookup of the Docker registry with IPv4/IPv6 responses, GitHub HTTPS **200 OK**, and Docker registry HTTPS `/v2/` **401 Unauthorized**, which is the expected registry authentication challenge and confirms HTTPS connectivity. Any earlier project note suggesting the NAS is unable to access the Internet or requires offline Portainer transfer is **superseded by this verified evidence**. The optional GitHub Actions offline export workflow exists but is not needed for the planned direct Docker pull.
 
 **Next test:** perform only an image pull with explicit `--platform linux/arm/v7` for `portainer/portainer-ce:2.45.2`, inspect reported architecture and variant, and confirm no container starts. Do not remove `skip_portainer` or expose ports until image and security assessment are complete. No credentials, LAN/PC/router IP addresses, MACs or raw logs have been included.
+
+## Stage 6b — direct Docker Hub Portainer ARMv7 image pull PASS (2026-12-12 10:57:34 CET)
+
+On the EX4100, `docker pull --platform linux/arm/v7 portainer/portainer-ce:2.45.2` succeeded (exit 0). Image inspection confirmed `OS=linux`, `Architecture=arm`, `Variant=v7`. The image was downloaded directly from Docker Hub over the confirmed NAS Internet connection; no offline artifact is required. Docker reported `DISK USAGE=586MB` and `CONTENT SIZE=42.9MB` for the image, consistent with the EX4100 native snapshotter overhead. Existing `hello-world:latest` image remains. There were **no containers** at the end of the image pull, so Portainer has not yet started or exposed ports.
+
+**Next stage:** controlled first start of Portainer with named persistent `portainer_data` volume, required read/write Docker socket mount, **loopback-only** published HTTPS port and no HTTP 9000 mapping; keep app startup unchanged and `skip_portainer` in place. Check running status, local TLS response, setup timeout/token handling and memory usage before any LAN access plan. DOCKER_INSECURE_NO_IPTABLES_RAW security caveat persists.
+
+No LAN/router addresses, device identifiers, full image digests or raw logs are included.
