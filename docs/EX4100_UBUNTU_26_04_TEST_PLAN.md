@@ -184,3 +184,11 @@ PASS: ARM ELF32 PT_LOAD congruent and aligned for 32KiB
 Uploaded artifact `ex4100-libacl-armhf-32k-experiment`, artifact ID `16624065428`, run artifact URL `https://github.com/traori/WD-NAS-App-Builder/actions/runs/48990350948/artifacts/16624065428`; ZIP size 191063 bytes, artifact ZIP SHA256 `80f6d1c2ceaa2158effe13ef29e53f8ae6c45e026adb8fc1a5910ae3789110f8`.
 
 **Important:** Build success and aligned segments do **not** yet prove compatibility with Ubuntu 26.04 glibc (our cross toolchain is Ubuntu 24.04 with glibc 2.39), package-level ABI/symbol versioning, or actual loading on the NAS's 32KiB kernel. Next test must be confined to a disposable Ubuntu 26.04 container; do not overwrite any original NAS binaries or working images. The upstream source is not Ubuntu's patched libacl1 2.3.2-2 source.
+
+## Test 33 — custom 64KiB-aligned libacl works in isolated Ubuntu 26.04 on EX4100 (2026-12-12 16:22 local)
+
+User copied artifact binary to WD NAS host path `/tmp/ex4100-libacl.so.1.1.2302` (216824 bytes). Host BusyBox shell lacks `sha256sum` (`sh: sha256sum: not found`); checksum therefore **not yet verified independently on NAS**, but this did not abort the script.
+
+Ran official `ubuntu:26.04` with `--rm --platform linux/arm/v7 --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=8m --cap-drop ALL --security-opt no-new-privileges`; overlaid **only** `/usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302` using a read-only bind mount of the compiled binary. In container, `LD_PRELOAD=/usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302 /bin/sh -c 'echo LIBACL_OK'` printed `LIBACL_OK` **without loader rejection/error**; file creation, `cp`, `cmp`, `mv` and `tar` operations all worked (`CP_OK`, `MV_OK`, `TAR_OK`, archive listed `original.txt` and `verschoben.txt`). **Container exit code 0**.
+
+This confirms the custom upstream acl 2.3.2 ARMv7 64KiB-aligned libacl can load and restore actual cp/mv/tar behavior on the EX4100 32KiB kernel. **Not** complete Ubuntu 26.04 ABI coverage or full app compatibility. Original Ubuntu image, existing NAS containers, Portainer and Nginx unchanged. Next: verify artifact SHA256 using Python 3 (host lacks sha256sum) and construct a *new*, versioned derived Ubuntu 26.04 test image with the custom library; subsequently investigate Calibre-Web dependencies.
