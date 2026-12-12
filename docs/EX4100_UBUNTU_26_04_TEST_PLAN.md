@@ -79,3 +79,16 @@ Exit code **0**, `layers_examined=2`, `elf_files=684`, `elf32_arm=684`, `incongr
 `usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302`: ARM ELF32 DYN, second PT_LOAD `p_offset=19988`, `p_vaddr=24084`, `p_align=4096`, difference 4096, **not congruent modulo 32768**. This 4-KiB alignment is a strong incompatibility warning for this ACL library; real-world load failure not yet confirmed. The other **683 ELF files** have no detected segment congruence issue in this scan. This does **not** certify their overall runtime compatibility or all possible Ubuntu packages. Basic Ubuntu shell/glibc functionality previously verified with exit 0 in Test 15.
 
 Next step: isolated direct dynamic loader test for `libacl.so.1.1.2302` and check its dependencies, with `docker run --rm --network none --read-only`; no existing NAS deployments modified. Consider documenting any resulting crash to upstream Ubuntu, and evaluate whether libacl is required for target services.
+
+## Test 21 — Ubuntu 26.04 libacl runtime rejection confirmed (2026-12-12 15:40 local)
+
+Isolated container `ubuntu:26.04` (ARMv7, 32 KiB EX4100 kernel), `--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges`, started a baseline `/bin/sh -c 'echo NORMAL_OK'` successfully. Test then ran `LD_PRELOAD=/usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302 /bin/sh -c 'echo LIBACL_LOADED'`.
+
+Loader reported:
+
+```
+ERROR: ld.so: object '/usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302' from LD_PRELOAD cannot be preloaded (ELF load command address/offset not page-aligned): ignored.
+LIBACL_LOADED
+```
+
+**Important:** Exit code was 0 **only because the loader explicitly ignored the preload**, and `/bin/sh` then ran without libacl. This is **confirmed runtime load rejection**, not success; earlier ELF audit Test 20 correctly flagged this library as 32-KiB incongruent. No SIGSEGV occurred in this test. File metadata: size 21824 bytes, mtime May 2, 2024, as reported by `ls -l`. Ubuntu 26.04 core shell/glibc remains verified to execute, but any package depending on libacl may fail to start or function. Next examine libacl dependencies/use cases, and avoid declaring the entire Ubuntu image 32-KiB compatible.
