@@ -508,3 +508,20 @@ Portainer CE 2.45.5 remained running. Pulls from Docker Hub worked.
 **Next safe diagnostic:** run existing `alpine:3.17` image under default seccomp and ordinary Docker bridge with `nslookup`, then `wget` HTTPS; explicitly retain process exit codes. Container runs ephemeral, no volume mounts, no privilege escalation or host port publishing. If successes, establishes outbound Docker DNS and HTTPS separate from 3.18+ loader faults.
 
 **Privacy:** Only generic kernel/build, CPU, page size and software versions are stored; omit NAS hostname, local IP, SSH identity and raw container IDs.
+
+## Stage 7d — Outbound Docker bridge DNS and HTTPS confirmed (2026-12-12 12:08 CET)
+
+The EX4100 owner reran the outbound connectivity probes using the confirmed runnable `alpine:3.17` ARMv7 image, with unmodified Docker defaults and ephemeral `--rm` containers.
+
+| Test | Result |
+| --- | --- |
+| `alpine:3.17`, `--network none`, `/bin/echo` | Printed `ALPINE_OK`, exit **0** |
+| `alpine:3.17`, `--network bridge`, `nslookup registry-1.docker.io` | Resolved DNS A and AAAA records through the configured LAN resolver, exit **0** |
+| `alpine:3.17`, `--network bridge`, `wget -T 10 -q -O /dev/null https://example.com/` | HTTPS request completed, exit **0** |
+| Existing Portainer CE 2.45.5 | Still running |
+
+**Conclusion:** Outbound container connectivity, bridge DNS resolution, and HTTPS work on Docker Engine 29.10.2 using a runnable ARMv7 userspace. Previous exit-139 results from Alpine 3.18 and 3.22 were not evidence of a Docker bridge, DNS, or HTTPS failure; together with the measured 32-KiB kernel page size and Alpine 3.17 success, they strongly point to ARMv7 userspace/page-alignment incompatibility.
+
+**Not proven:** Filtered direct access to unpublished container IP/ports, safe exposure of published ports, IPv6 connectivity (AAAA resolution alone is not an IPv6 connection), or universal compatibility of ARMv7 images. Missing `iptable_raw` remains a security issue. No host configuration, Portainer data, mounts or daemon settings were changed.
+
+**Privacy:** DNS-server private network address and returned DNS address records are omitted; preserve only test semantics and exit codes.
