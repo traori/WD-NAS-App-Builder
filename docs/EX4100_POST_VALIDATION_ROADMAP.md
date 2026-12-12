@@ -130,3 +130,27 @@ The owner explicitly clarified that the **Restart Docker button in the WD OS5 we
 **Evidence boundary:** This correction is based on the owner's direct confirmation; no separately captured before/after PID and namespace diagnostic specifically tagged to the button click is available. The previously documented successful daemon/namespace/container tests remain independently confirmed.
 
 **Next stage:** test controlled shutdown of a running container and restart-policy recovery, using an already available offline image and only after checking that no important containers are running.
+
+## Stage 4 — offline long-running container created (2026-12-12 10:22:29 CET)
+
+Preparatory NAS inspection confirmed only `hello-world:latest` was installed, no existing containers, and BusyBox v1.30.1 located at `/bin/busybox` (445,756 bytes). An inspection of `/proc/<pid>/maps` confirmed BusyBox dynamically links to the WD host's glibc 2.31 loader and libraries including a module-provided libcrypt.
+
+A minimal local ARMv7 root filesystem containing BusyBox, dynamic loader and the observed dependencies was packaged into a tar stream and imported **offline** as `ex4100-busybox:lifecycle`. Imported image digest:
+
+```text
+sha256:70fd1e661119d79d95836e8b20dc1645fe0d42b68c4689c8ada374fdf44b8948
+```
+
+The owner's actual output confirmed:
+
+```text
+EX4100 BusyBox funktioniert
+Container ID: e8885b97f4714064fa6a2c5aaadddfc704aae285a298ed8a18033bf8053b5f02
+Container: ex4100-lifecycle-test
+Status=running Restart=unless-stopped Netzwerk=none
+SSH exit code: 0
+```
+
+**Result: PASS for offline ARMv7 import, execution, and persistent running-container creation without networking.** **No app stop/restart with the running container has been attempted yet**; this is the next critical validation point. Do not remove the test container until recovery behavior has been observed.
+
+**Code review note:** `daemon.sh` sends SIGTERM to `dockerd` and waits for Docker/containerd exit; `ex4100-runtime.sh shutdown` then refuses namespace keeper cleanup if *any* other processes remain in that mount namespace (including possible container shims). A failure here could leave Docker stopped and require careful log-based recovery. Collect process and mount-namespace details at each stage; do not kill processes or unmount host cgroups manually.
