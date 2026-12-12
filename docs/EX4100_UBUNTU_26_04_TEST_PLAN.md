@@ -1,0 +1,26 @@
+# WD EX4100 – Ubuntu 26.04 ARMv7 / 32 KiB compatibility test plan
+
+Date: 2026-12-12
+
+## Goal
+
+Determine whether the official Ubuntu 26.04 container image provides `linux/arm/v7` and whether its ELF programs can execute on WD EX4100 with 32 KiB kernel memory pages, using Paul's unmodified Docker 29.10.2-3.
+
+## Existing observations
+
+- WD EX4100: ARMv7, Linux 4.14.22-armada-18.09.3, `getconf PAGESIZE=32768`.
+- Docker Engine 29.10.2 works; Portainer CE 2.45.5 via Nginx unaffected.
+- Alpine 3.17 ARMv7 works; Alpine 3.25 ARMv7 direct musl loader and BusyBox fail with exit status 139.
+- Third-party QNAP 32K container project reports Ubuntu 22.04 as compatible and Ubuntu 24.04 as incompatible on its QNAP hardware. These observations are **not verified on WD EX4100**.
+
+## Steps (one at a time)
+
+1. **Read-only remote registry check:** `docker manifest inspect ubuntu:26.04`, report available platforms and locate `linux/arm/v7` if present. No image download and no container execution.
+2. If available, explicitly agree on a new-image download and run `docker pull --platform linux/arm/v7 ubuntu:26.04`; verify image architecture and digest. Do not pull if `arm/v7` is unavailable.
+3. Analyze existing image filesystem from `docker image save` as a read-only stream, recording `/etc/os-release` and ELF program headers of `/bin/sh`, loader and libc, resolving symlinks properly.
+4. Only after inspection, run one disposable isolated image test with `--rm --network none --read-only` and no mounts, ports or privilege; record exit status.
+5. If Ubuntu 26.04 ARMv7 is unavailable or incompatible, check Ubuntu 22.04, using the same staged approach.
+
+## Strict boundaries
+
+Never change the NAS kernel, cgroups, Docker package, Portainer, Nginx, other containers, volumes or host settings. No privileged containers, published ports, bind mounts or blanket cleanups. Do not assume official `armhf` distribution packages imply an official `linux/arm/v7` Docker Hub image. Preserve raw user test output and distinguish upstream third-party claims from measured WD EX4100 observations.
