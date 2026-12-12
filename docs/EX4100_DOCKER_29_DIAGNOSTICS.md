@@ -192,6 +192,25 @@ This proves containerd itself can start on the EX4100 with fresh data; it does n
 
 At 08:53 a shell attempted to **execute** the metadata .db path, causing \`Permission denied\` and exit code 126. That is a shell command error, **not** evidence that reading the database is forbidden or that the file is corrupt. Do not chmod, delete or run database files.
 
+
+## 8a. Follow-up: copied existing BoltDB opens successfully (08:57)
+
+A separate test copied **only the original 2 MiB meta.db** into a new test root, used its own state directory/socket, and supplied a configuration with the same disabled CRI plugin list as Docker's managed containerd.
+
+Result:
+
+~~~text
+=== PROZESSSTATUS ===
+ERGEBNIS: containerd läuft
+2026-12-12T08:57:22.883124385+01:00 level=info msg="containerd successfully booted in 0.046980s"
+~~~
+
+**Interpretation:** A standalone copy of the metadata DB does **not** reproduce the 15-second managed-containerd timeout. The original DB being inherently unreadable/corrupt is less likely. This test did not use all of the original containerd data and was not in the Docker-created memory-limited cgroup, so a full-data / matched-environment comparison remains necessary.
+
+A subsequent \`docker run\` returned \`Cannot connect to the Docker daemon at unix:///var/run/docker.sock\`; this is expected because the standalone containerd test was stopped and **dockerd was not running**. No container execution result was obtained.
+
+**Next scheduled manual diagnostic (not yet run):** Copy the **entire** \`_docker/containerd/daemon\` directory into a dedicated test root and start containerd with the same disabled plugins and separate state/socket; compare with the single-file copy. Preserve the originals. 
+
 ## 9. Remaining tasks — not yet performed
 
 1. Reproduce the managed containerd startup on a **copy** of the existing metadata with separate root/state/socket, while keeping the managed containerd configuration matched. Compare it to a clean root under the **same configuration**. Do not modify original metadata.
