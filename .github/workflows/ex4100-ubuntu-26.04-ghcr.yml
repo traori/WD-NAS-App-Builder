@@ -1,0 +1,151 @@
+name: EX4100 Ubuntu 26.04 32K - publish GHCR
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/ex4100-alpine-32k-docker-29.10.2-3
+    paths:
+      - .github/workflows/ex4100-ubuntu-26.04-ghcr.yml
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ex4100-ubuntu-ghcr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout branch for Dockerfile
+        uses: actions/checkout@v4
+
+      - name: Install ARMv7 cross-compiler
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf \
+            libc6-dev-armhf-cross make curl xz-utils file python3
+
+      - name: Download verified acl and attr sources
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 3 https://download.savannah.gnu.org/releases/acl/acl-2.3.2.tar.xz -o acl-2.3.2.tar.xz
+          echo "97203a72cae99ab89a067fe2210c1cbf052bc492b479eca7d226d9830883b0bd  acl-2.3.2.tar.xz" | sha256sum -c -
+          tar -xf acl-2.3.2.tar.xz
+          curl -fL --retry 3 https://download.savannah.gnu.org/releases/attr/attr-2.5.2.tar.gz -o attr-2.5.2.tar.gz
+          echo "39bf67452fa41d0948c2197601053f48b3d78a029389734332a6309a680c6c87  attr-2.5.2.tar.gz" | sha256sum -c -
+          tar -xf attr-2.5.2.tar.gz
+
+      - name: Cross-build ARMv7 attr 2.5.2
+        working-directory: attr-2.5.2
+        run: |
+          set -euxo pipefail
+          CC=arm-linux-gnueabihf-gcc LDFLAGS="-Wl,-z,max-page-size=65536" \
+            ./configure --host=arm-linux-gnueabihf --prefix=/usr --disable-static
+          make -j2
+          make DESTDIR="$GITHUB_WORKSPACE/attr-stage" install
+          test -f "$GITHUB_WORKSPACE/attr-stage/usr/include/attr/error_context.h"
+          test -f "$GITHUB_WORKSPACE/attr-stage/usr/include/attr/libattr.h"
+          test -f "$GITHUB_WORKSPACE/attr-stage/usr/include/attr/attributes.h"
+
+      - name: Cross-build ARMv7 libacl 2.3.2 (64KiB ELF alignment)
+        working-directory: acl-2.3.2
+        run: |
+          set -euxo pipefail
+          CC=arm-linux-gnueabihf-gcc \
+            CPPFLAGS="-I$GITHUB_WORKSPACE/attr-stage/usr/include" \
+            LDFLAGS="-L$GITHUB_WORKSPACE/attr-stage/usr/lib -Wl,-z,max-page-size=65536" \
+            ./configure --host=arm-linux-gnueabihf \
+              --prefix=/usr \
+              --libdir=/usr/lib/arm-linux-gnueabihf \
+              --disable-static
+          make -j2
+          make DESTDIR="$GITHUB_WORKSPACE/stage" install
+
+      - name: Audit ELF and prepare Docker build context
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import shutil
+          import struct
+          from pathlib import Path
+          lib = Path("stage/usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302")
+          data = lib.read_bytes()
+          if data[:5] != b'\x7fELF\x01' or struct.unpack_from('<H', data, 18)[0] != 40:
+              raise SystemExit("FAIL: expected little-endian ARM ELF32")
+          off = struct.unpack_from('<I', data, 28)[0]
+          entsize, count = struct.unpack_from('<HH', data, 42)
+          loads = []
+          for i in range(count):
+              row = struct.unpack_from('<IIIIIIII', data, off + i * entsize)
+              if row[0] == 1:
+                  offset, vaddr, align = row[1], row[2], row[7]
+                  print(f"PT_LOAD offset={offset:#x} vaddr={vaddr:#x} align={align:#x}")
+                  if (vaddr-offset) % 32768 or align < 32768:
+                      raise SystemExit("FAIL: not 32-KiB-compatible ELF layout")
+                  loads.append(row)
+          if not loads:
+              raise SystemExit("FAIL: no PT_LOAD")
+          digest = hashlib.sha256(data).hexdigest()
+          print("New binary SHA256:", digest)
+          target = Path("images/ex4100-ubuntu-26.04-32k/libacl.so.1.1.2302")
+          shutil.copyfile(lib, target)
+          print("PASS: prepared ARMv7 32-KiB-compatible libacl for Docker")
+          PY
+          arm-linux-gnueabihf-readelf -dW stage/usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302 | grep -E 'NEEDED|SONAME'
+
+      - name: Set up QEMU for ARM/v7
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build ARMv7 Ubuntu image and run Dockerfile checks
+        uses: docker/build-push-action@v6
+        with:
+          context: images/ex4100-ubuntu-26.04-32k
+          file: images/ex4100-ubuntu-26.04-32k/Dockerfile
+          platforms: linux/arm/v7
+          push: false
+          load: true
+          tags: ex4100-ubuntu:26.04-32k-ci
+          provenance: false
+
+      - name: Smoke-test built image before publication
+        run: |
+          set -euxo pipefail
+          docker image inspect ex4100-ubuntu:26.04-32k-ci --format 'Architecture={{.Architecture}} Variant={{.Variant}}'
+          docker run --rm --platform linux/arm/v7 --network none \
+            --read-only --tmpfs /tmp:rw,nosuid,nodev,size=8m \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --entrypoint /bin/sh ex4100-ubuntu:26.04-32k-ci -ec '
+              printf "EX4100_TEST\n" > /tmp/test.txt
+              cp /tmp/test.txt /tmp/copy.txt
+              mv /tmp/copy.txt /tmp/moved.txt
+              cmp /tmp/test.txt /tmp/moved.txt
+              tar -cf /tmp/test.tar -C /tmp test.txt moved.txt
+              echo "CP_MV_TAR_OK"
+            '
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish tested image to GHCR
+        run: |
+          set -euxo pipefail
+          docker tag ex4100-ubuntu:26.04-32k-ci ghcr.io/traori/ex4100-ubuntu:26.04-32k
+          docker push ghcr.io/traori/ex4100-ubuntu:26.04-32k
+          docker image inspect ghcr.io/traori/ex4100-ubuntu:26.04-32k --format 'ImageID={{.Id}}'
