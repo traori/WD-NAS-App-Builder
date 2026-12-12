@@ -269,6 +269,36 @@ At 09:02, the original \`meta.db\` had inode \`9797690\` on the NAS's ext4 files
 
 **Conclusion:** No lock on that file was observed **at rest**; this neither proves nor excludes transient lock contention *during* managed containerd startup. No metadata was changed.
 
+
+## 8f. Breakthrough: official Docker 29.10.2 daemon starts successfully (09:02–09:03)
+
+A second trial of **official** \`docker/daemon.sh start\`, in the isolated mount namespace with the corrected cgroup-v1 hierarchy and a 25-second \`/proc/locks\` monitor, returned **exit code 0**. Docker successfully initialized, bound its socket and was then deliberately stopped with \`daemon.sh stop\`. Thus the daemon is **not running now** and hello-world still has not been tested.
+
+~~~text
+=== DOCKER STARTEN ===
+Docker-Start-Exit-Code: 0
+
+2026-12-12T09:03:01.887087137+01:00 level=info msg="Daemon has completed initialization"
+2026-12-12T09:03:01.887408481+01:00 level=info msg="API listen on /var/run/docker.sock"
+
+2026-12-12T09:03:01.413271461+01:00 level=info msg="Docker daemon" commit=d47b472 containerd-snapshotter=true storage-driver=overlayfs version=29.10.2
+~~~
+
+During seconds 1–24, process **22387** (containerd itself) held an advisory write \`FLOCK\` on original \`meta.db\` inode **9797690**. This is **normal database ownership/locking by the active containerd**, not a competing foreign-process lock or evidence of corruption.
+
+**Critical newly confirmed config problem:** Despite the app log saying "Image storage: containerd with native", the effective Docker storage driver in the daemon's own log was **overlayfs**. The WD kernel has no usable overlayfs module (previous tests: "no such device"), so using \`native\` explicitly should be tested before container execution. Docker 29 defaults its containerd image store to overlayfs. The official 29.10.2 installed \`daemon.json\` had no \`storage-driver\` override. Always back up the file before a configuration experiment. Verify effective driver with \`docker info\` in the same running namespace. Do **not** claim native is active merely from the app's human-readable log.
+
+Other observed startup warnings: missing ip6tables nat table, absent nft binary, missing OS release text and cpuset/blkio capabilities, no \`iptable_raw\` (sets \`DOCKER_INSECURE_NO_IPTABLES_RAW\`; insecure direct-access filtering). Since the daemon initialized, these were not startup blockers **in this test**. Carefully review network security before exposing containers.
+
+Mount structure after namespace exit remained WD's original:
+
+~~~text
+cgroup /sys/fs/cgroup cgroup rw,relatime,cpu,memory 0 0
+cgroup /run/docker-cgroups/devices cgroup rw,relatime,devices 0 0
+~~~
+
+**Earlier containerd timeout is intermittent or environment-dependent; its exact cause is still unknown.** Successful retry does not prove it cannot recur. **Next:** Explicit native snapshotter setting; repeat official daemon start inside private mount namespace; check \`docker info\`; then test a local ARMv7 hello-world image with \`--network none\` and no automatic pull if available. A successful daemon/API start is not yet a successful container execution.
+
 ## 9. Remaining tasks — not yet performed
 
 1. Reproduce the managed containerd startup on a **copy** of the existing metadata with separate root/state/socket, while keeping the managed containerd configuration matched. Compare it to a clean root under the **same configuration**. Do not modify original metadata.
