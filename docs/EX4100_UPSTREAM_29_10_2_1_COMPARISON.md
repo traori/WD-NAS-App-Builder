@@ -106,3 +106,13 @@ Archive listing verification with `tar -tzf` **passed**; the newly created compr
 **Limitations and remaining gates:** This is a verified readable archive, **not** a restore rehearsal. Confirm a locally available, integrity-checked rollback **29.10.2-4 APKG** and verify enough rollback configuration before installing an upstream build. Upstream's use of the WD firmware `cgroupfs-umount` remains an unresolved host-mount safety issue. Do not expose private backup contents, NAS IPs, SSH identities, passwords, or raw logs in GitHub.
 
 **Next safe step:** read-only search for installed/previous `.apkg` packages on NAS and/or confirm a downloadable GitHub Actions artifact; record only the artifact name, source and digest (no personal storage paths). Do not reinstall or reboot yet.
+
+## Rollback APKG inspection (2026-12-12 12:25 CET)
+
+Read-only NAS check confirms the installed WD app metadata reports **Docker 29.10.2-4**; its `daemon.sh`, `start.sh`, `stop.sh`, and `ex4100-runtime.sh` exist. No matching Docker `.apkg` was found in the two NAS directories searched (depth-limited search); the original WD host cgroup mount remains intact.
+
+A GitHub Actions **successful** build run was found for commit `ebd6918d850c4fa9a8f5e96aae8c5c048dc793f6`: run **48952654808**, artifact **`docker-WDMyCloudEX4100-bin`**, artifact ID **16607834487**, 83,956,934 bytes, expires **2026-12-19 08:51 UTC**. The build job's **Keep the packages (released on main; for testing on a NAS otherwise)** step was **skipped**. Thus this artifact is **not yet verified as a complete restorable APKG**; only the Docker BIN preview was retained. A packaged, locally stored rollback APKG must be generated and integrity-checked before switching the NAS to upstream. Do not equate a successful CI build with a verified installation package.
+
+Next: inspect app packaging workflow, regenerate the exact 29.10.2-4 APKG from the proven source revision/appropriate packaging workflow, preserve privately off-GitHub ephemeral Actions artifact storage, and verify package contents, correct model/metadata, reproducible configuration, and SHA-256. Avoid publishing NAS hostname/IP or private backup paths.
+
+**Do not install upstream yet.**
