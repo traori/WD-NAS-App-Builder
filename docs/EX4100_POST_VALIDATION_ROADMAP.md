@@ -383,3 +383,11 @@ On the EX4100, `docker pull --platform linux/arm/v7 portainer/portainer-ce:2.45.
 **Next stage:** controlled first start of Portainer with named persistent `portainer_data` volume, required read/write Docker socket mount, **loopback-only** published HTTPS port and no HTTP 9000 mapping; keep app startup unchanged and `skip_portainer` in place. Check running status, local TLS response, setup timeout/token handling and memory usage before any LAN access plan. DOCKER_INSECURE_NO_IPTABLES_RAW security caveat persists.
 
 No LAN/router addresses, device identifiers, full image digests or raw logs are included.
+
+## Stage 6c — Portainer CE initial secure-loopback startup PASS (2026-12-12 11:01 CET)
+
+The owner started `portainer/portainer-ce:2.45.2` (confirmed `linux/arm/v7`) as a **separate manually managed** container, `--restart no`, named `portainer`, with `--security-opt no-new-privileges:true`, Docker socket bound at `/var/run/docker.sock`, and persistent named volume `portainer_data:/data`. Only HTTPS was published via **`127.0.0.1:19443:9443`**, with no published HTTP port 9000 or reverse tunnel port 8000. The Docker status reported **Up**, and NAS-local `curl -k https://127.0.0.1:19443/` returned **HTTP 200**, overall test exit code **0**.
+
+Portainer initialized `portainer.db`, generated a self-signed TLS certificate and created an initial setup token. The user-provided test log redacted its token; **never publish raw Portainer logs containing setup tokens**, private keys, or device-specific details. Portainer logs note listeners on ports 8000 and 9000 **inside the container**; they were not host-published. Do not mistake Docker's EXPOSE metadata for public port mappings.
+
+The separate Portainer container has **not** been proven to manage the Docker engine yet; the initial admin account and local Docker endpoint should be tested over a Windows SSH tunnel to `127.0.0.1:19443`. Docker socket access grants extremely broad NAS-level privileges; ensure only an administrator can reach the interface. Keep WD app `start.sh` unchanged; EX4100 Portainer autostart remains disabled. No NAS-specific LAN addresses, account names, full container IDs or setup secrets appear here.
