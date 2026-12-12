@@ -154,3 +154,39 @@ SSH exit code: 0
 **Result: PASS for offline ARMv7 import, execution, and persistent running-container creation without networking.** **No app stop/restart with the running container has been attempted yet**; this is the next critical validation point. Do not remove the test container until recovery behavior has been observed.
 
 **Code review note:** `daemon.sh` sends SIGTERM to `dockerd` and waits for Docker/containerd exit; `ex4100-runtime.sh shutdown` then refuses namespace keeper cleanup if *any* other processes remain in that mount namespace (including possible container shims). A failure here could leave Docker stopped and require careful log-based recovery. Collect process and mount-namespace details at each stage; do not kill processes or unmount host cgroups manually.
+
+## Stage 4 — WD OS5 UI restart **with running container** passed (2026-12-12 10:24 CET)
+
+The owner clicked the **Restart Docker** button in the WD OS5 dashboard with `ex4100-lifecycle-test` running. This container uses local `ex4100-busybox:lifecycle`, `--network none`, and `--restart unless-stopped`.
+
+Observed actual app log sequence:
+
+```text
+10:23:57 docker/stop.sh EX4100: shutting down Docker within its private mount namespace
+10:23:57 docker/daemon.sh Stopping Docker PID: 7758 (and its containers: e8885b97f471)
+10:24:09 docker/daemon.sh Cleaning up Docker
+10:24:09 docker/daemon.sh Leaving system cgroup mounts intact
+10:24:11 docker/start.sh EX4100: starting Docker inside a private mount namespace
+10:24:12 ex4100-runtime ERROR: Docker namespace not active
+10:24:20 docker/daemon.sh Docker is running with PID: 11362
+```
+
+Independent post-restart inspection:
+
+```text
+Docker 29.10.2, driver native, info exit 0
+Container: ex4100-lifecycle-test
+Status=running Restart=unless-stopped RestartCount=0 Netzwerk=none
+Same container ID: e8885b97f4714064fa6a2c5aaadddfc704aae285a298ed8a18033bf8053b5f02
+Host namespace: mnt:[4026531840]
+Keeper PID 11207: mnt:[4026532256]
+dockerd PID 11362
+containerd PID 11383
+containerd-shim-runc-v2 PID 11661
+Container busybox PID 11688
+SSH exit code: 0
+```
+
+**Result: PASS.** WD dashboard restarts Docker while an active offline test container exists, the old daemon shuts it down, the namespace is re-established, and **the same container is running again afterwards** via `unless-stopped`. `RestartCount=0` does not negate this: the Docker daemon was restarted, rather than the container having an internal unexpected process crash. The single transient `Docker namespace not active` message during the startup transition did not prevent successful recovery.
+
+**Next controlled test:** verify the same test container returns to `running` after a full NAS reboot, with restart policy retained; then remove the test container/image after confirming evidence and continue network-security planning. Do not treat Docker bridge networking as validated by a `--network none` test.
