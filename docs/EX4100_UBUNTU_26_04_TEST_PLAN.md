@@ -150,3 +150,11 @@ In disposable read-only `ubuntu:26.04` ARMv7 container on EX4100:
 ### Experimental libacl rebuild workflow prepared
 
 Manual workflow: `.github/workflows/ex4100-libacl-armv7-32k.yml` (added in commit `b0ba9187b036934d3a17363b4eb023ec9d34a0e0`). Uses GitHub-hosted Ubuntu 24.04 runner and ARMHF cross-compiler to compile upstream acl 2.3.2, setting `-Wl,-z,max-page-size=65536`; statically audits the resulting ELF32 ARM PT_LOAD segments for 32-KiB congruence before uploading an **experimental artifact**. It does NOT run on NAS, replace binaries, change official Ubuntu or build a Debian/Ubuntu package. **Workflow is prepared but has not been executed or validated.** Upstream acl tarball is not the identical Ubuntu-patched 2.3.2-2 source; ABI/symbol/dependency compatibility still needs verification before a container-only runtime trial. Pin/verify source checksum before relying on artifact in production.
+
+## Tests 29–30 — Calibre-Web candidate image registry checks (2026-12-12 16:05–16:06 local)
+
+- `lscr.io/linuxserver/calibre-web:latest`: manifest platforms `linux/amd64`, `linux/arm64`, **no linux/arm/v7** (Test 29, registry query succeeded).
+- `bestlibre/armv7-calibre-web:latest`: `docker manifest inspect` returned a **single-image manifest**; architecture **not yet verified**, no download or runtime test performed (Test 30).
+- `cndrbrbr/calibre:latest`: registry returned `no such manifest: docker.io/cndrbrbr/calibre:latest`; other tags not examined (Test 30).
+
+Next step: use `docker manifest inspect --verbose` to check the single-image platform, without pulling or changing any existing images. If ARMv7, evaluate image age/base and 32-KiB ELF alignment via existing checker before attempting an isolated runtime launch. Do not modify working third-party images.
