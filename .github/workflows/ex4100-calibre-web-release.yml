@@ -1,0 +1,101 @@
+name: EX4100 Calibre-Web 0.6.27 - release 32K ARMv7
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/ex4100-alpine-32k-docker-29.10.2-3
+    paths:
+      - .github/workflows/ex4100-calibre-web-release.yml
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ex4100-calibre-web-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build complete two-stage ARMv7 image
+        uses: docker/build-push-action@v6
+        with:
+          context: images/ex4100-calibre-web-32k
+          file: images/ex4100-calibre-web-32k/Dockerfile
+          platforms: linux/arm/v7
+          push: false
+          load: true
+          provenance: false
+          tags: ex4100-calibre-web:0.6.27-32k-release-ci
+
+      - name: Check image architecture and run as nonroot
+        run: |
+          set -euxo pipefail
+          docker image inspect ex4100-calibre-web:0.6.27-32k-release-ci \
+            --format 'Size={{.Size}} Arch={{.Architecture}} User={{.Config.User}}'
+          docker run --rm --platform linux/arm/v7 --network none \
+            --entrypoint /opt/calibre-web-venv/bin/python \
+            ex4100-calibre-web:0.6.27-32k-release-ci \
+            -c "import os,importlib,importlib.metadata as m; assert os.geteuid()==1000; assert m.version('calibreweb')=='0.6.27'; [importlib.import_module(n) for n in ('lxml.etree','_cffi_backend','cryptography.hazmat.primitives.hashes','regex','tornado','nh3','sqlalchemy')]; print('RELEASE_IMPORTS_OK')"
+
+      - name: Verify Calibre-Web command starts
+        run: |
+          set -euxo pipefail
+          docker run --rm --platform linux/arm/v7 --network none \
+            --entrypoint /opt/calibre-web-venv/bin/cps \
+            ex4100-calibre-web:0.6.27-32k-release-ci -h
+
+      - name: Smoke-test internal HTTP response on QEMU
+        run: |
+          set -euxo pipefail
+          docker run --rm --platform linux/arm/v7 --network none \
+            --entrypoint /opt/calibre-web-venv/bin/python \
+            ex4100-calibre-web:0.6.27-32k-release-ci \
+            -c '
+          import subprocess,time,urllib.request,sys
+          p=subprocess.Popen(["/opt/calibre-web-venv/bin/cps","-p","/config/app.db","-i","127.0.0.1","-m"])
+          ok=False
+          try:
+              for i in range(35):
+                  if p.poll() is not None: break
+                  try:
+                      with urllib.request.urlopen("http://127.0.0.1:8083/",timeout=2) as r:
+                          print("RELEASE_HTTP_STATUS:",r.status,flush=True)
+                          ok=r.status==200
+                          break
+                  except Exception:
+                      time.sleep(1)
+          finally:
+              if p.poll() is None:
+                  p.terminate()
+                  try: p.wait(timeout=5)
+                  except subprocess.TimeoutExpired: p.kill();p.wait()
+          if not ok: raise SystemExit("RELEASE_HTTP_FAILED")
+          print("RELEASE_HTTP_OK",flush=True)
+          '
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish completed Calibre-Web image
+        run: |
+          set -euxo pipefail
+          docker tag ex4100-calibre-web:0.6.27-32k-release-ci \
+            ghcr.io/traori/ex4100-calibre-web:0.6.27-32k
+          docker push ghcr.io/traori/ex4100-calibre-web:0.6.27-32k
+          docker image inspect ghcr.io/traori/ex4100-calibre-web:0.6.27-32k \
+            --format 'IMAGE_ID={{.Id}} SIZE={{.Size}}'
