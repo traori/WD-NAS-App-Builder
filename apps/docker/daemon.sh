@@ -40,8 +40,104 @@ is_mountpoint() {
     awk -v mnt="$1" '$2 == mnt { found = 1 } END { exit !found }' /proc/self/mounts
 }
 
+# Whether the cgroup controllers are mounted the way runc expects (memory may be a link to a shared "cpu,memory" folder)
+is_cgroup_setup() {
+    [ -f /sys/fs/cgroup/memory/memory.limit_in_bytes ] && [ -f /sys/fs/cgroup/devices/devices.list ]
+}
+
+# Mounts the cgroup (v1) controllers as runc expects them: a tmpfs at /sys/fs/cgroup with a folder for each hierarchy.
+# runc takes the folder above the first cgroup mount as the root of them all, so WD's own layout (on some models a
+# single cpu,memory hierarchy mounted straight at /sys/fs/cgroup) gives it paths like /sys/fs/devices: that mount must
+# go, not just be covered. Not WD's cgroupfs-mount: some firmware lacks it, and it mounts every controller on its own,
+# which fails for controllers that still share a hierarchy (one that WD has made groups in outlives its mount)
+mount_cgroups() {
+    if is_cgroup_setup; then
+        return 0
+    fi
+
+    if awk '$2 == "/sys/fs/cgroup" && $3 == "cgroup" { found = 1 } END { exit !found }' /proc/self/mounts; then
+        log 'Unmounting the cgroup hierarchy at /sys/fs/cgroup (it is mounted again below, in its own folder)'
+
+        if ! error="$(umount /sys/fs/cgroup 2>&1)"; then
+            log "Could not unmount /sys/fs/cgroup: ${error}"
+
+            return 1
+        fi
+    fi
+
+    if ! is_mountpoint /sys/fs/cgroup; then
+        if ! mount -t tmpfs -o uid=0,gid=0,mode=0755 cgroup /sys/fs/cgroup; then
+            log 'ERROR: could not mount a tmpfs at /sys/fs/cgroup'
+
+            return 1
+        fi
+    fi
+
+    # Each enabled controller on its own, except those still sharing a hierarchy (read after the unmount above): those
+    # can only be mounted together, e.g. as "cpu,memory", with a link for each ("memory" -> "cpu,memory")
+    hierarchies="$(awk '!/^#/ && $4 == 1 {
+        if ($2 == 0) { print $1 } else if ($2 in shared) { shared[$2] = shared[$2] "," $1 } else { shared[$2] = $1 }
+    } END { for (id in shared) print shared[id] }' /proc/cgroups)"
+
+    for hierarchy in ${hierarchies}; do
+        path="/sys/fs/cgroup/${hierarchy}"
+
+        if ! is_mountpoint "${path}"; then
+            mkdir -p "${path}"
+
+            if ! mount -t cgroup -o "${hierarchy}" cgroup "${path}"; then
+                log "Could not mount the ${hierarchy} cgroup"
+                rmdir "${path}" 2>/dev/null
+
+                continue
+            fi
+        fi
+
+        case "${hierarchy}" in
+            *,*)
+                for controller in $(echo "${hierarchy}" | tr ',' ' '); do
+                    [ -e "/sys/fs/cgroup/${controller}" ] || ln -s "${hierarchy}" "/sys/fs/cgroup/${controller}"
+                done
+                ;;
+        esac
+    done
+
+    if ! is_cgroup_setup; then
+        log "ERROR: the memory and devices cgroups are not mounted ($(grep cgroup /proc/self/mounts | awk '{print $2 " " $4}' | tr '\n' ';'))"
+
+        return 1
+    fi
+
+    log "Mounted cgroups: $(echo ${hierarchies})"
+}
+
+# The folder of the memory cgroup hierarchy, as this mount namespace sees it: /sys/fs/cgroup/memory once mount_cgroups
+# has run here, otherwise WD's own cpu,memory hierarchy mounted straight at /sys/fs/cgroup (Docker in its own mount
+# namespace, see docker_start: the same cgroups, so e.g. /sys/fs/cgroup/docker here is its /sys/fs/cgroup/memory/docker)
+memory_cgroup() {
+    for dir in /sys/fs/cgroup/memory /sys/fs/cgroup; do
+        if [ -f "${dir}/memory.limit_in_bytes" ]; then
+            echo "${dir}"
+
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+# The command that starts a program in a new mount namespace (util-linux's or BusyBox's unshare), or nothing
+unshare_command() {
+    if command -v unshare > /dev/null 2>&1; then
+        echo unshare
+    elif busybox --list 2>/dev/null | grep -qx unshare; then
+        echo 'busybox unshare'
+    fi
+}
+
 is_docker_setup() {
-    if [ "$(readlink /var/lib/docker)" = "${DOCKER_ROOT}" ] && is_mountpoint /sys/fs/cgroup/memory; then
+    if [ "$(readlink /var/lib/docker)" = "${DOCKER_ROOT}" ] \
+        && { is_cgroup_setup || { memory_cgroup > /dev/null && [ -n "$(unshare_command)" ]; }; }; then
         log 'Docker is setup'
 
         return 0
@@ -197,9 +293,17 @@ docker_setup() {
     load_app_module overlay
     load_app_module iptable_raw
 
+    # Where WD's cgroup mount can't be unmounted (it's busy on the EX4100), Docker unmounts it in its own mount namespace
+    # instead, where only Docker sees the change (see docker_start)
     log 'Setting up cgroup'
-    umount /sys/fs/cgroup 2>/dev/null
-    /usr/sbin/cgroupfs-mount
+
+    if ! mount_cgroups; then
+        if memory_cgroup > /dev/null && [ -n "$(unshare_command)" ]; then
+            log "Docker will mount the cgroups in its own mount namespace instead (the NAS's own mounts stay as they are)"
+        else
+            log 'ERROR: no memory cgroup, or no unshare command to give Docker its own mount namespace'
+        fi
+    fi
 
     # On Yosemite /dev/pts is not mounted; required for Docker container tty
     if [ ! -d /dev/pts ]; then
@@ -237,11 +341,15 @@ docker_start() {
     # Images are stored by containerd (daemon.json turns its image store on: Docker would otherwise keep the older one on
     # a NAS that already used it). It lays them out with overlay when the overlay module is loaded, otherwise with
     # "native" (works everywhere, but every image layer is a full copy). Unlike Docker's older store, containerd skips
-    # file attributes that WD's ext4 can't store (security.capability), rather than failing to pull such images
+    # file attributes that WD's ext4 can't store (security.capability), rather than failing to pull such images. native
+    # has to be asked for: Docker uses containerd's overlayfs by default, even without the overlay file system
+    storage=''
+
     if grep -q "overlay$" /proc/filesystems; then
         log 'Image storage: containerd with overlayfs'
     else
         log 'Image storage: containerd with native (no overlay module: every image layer is a full copy)'
+        storage='--storage-driver=native'
     fi
 
     # Images and containers from Docker's older image store (overlay2 or vfs) stay on disk, but are no longer used
@@ -251,9 +359,20 @@ docker_start() {
         fi
     done
 
+    # runc needs the cgroup layout mount_cgroups makes. Where WD's cgroup mount couldn't be unmounted for it, dockerd
+    # gets its own mount namespace ("daemon.sh namespace"), where it can be: a slave of the NAS's, so mounts made later
+    # (e.g. USB drives) still reach containers, while nothing mounted there (cgroups, containers) shows outside
+    if is_cgroup_setup; then
+        set -- "${DOCKERD}"
+    else
+        log "Starting dockerd in its own mount namespace (the cgroups at /sys/fs/cgroup can't be changed for it here)"
+        set -- $(unshare_command) -m --propagation slave "${APP_PATH}/daemon.sh" namespace
+    fi
+
     # Join the memory cgroup before starting the daemon, so that containerd and all containers are limited too
     log "Starting dockerd (log: ${DOCKER_LOG})"
-    sh -c 'echo $$ > /sys/fs/cgroup/memory/docker/tasks 2>/dev/null; exec "$0" --ip-masq=true --config-file "$1"' "${DOCKERD}" "${DOCKER_CONFIG_FILE}" >> "${DOCKER_LOG}" 2>&1 &
+    sh -c 'echo $$ > "$0" 2>/dev/null; exec "$@"' "$(memory_cgroup)/docker/tasks" "$@" --ip-masq=true \
+        --config-file "${DOCKER_CONFIG_FILE}" ${storage} >> "${DOCKER_LOG}" 2>&1 &
     pid=$!
 
     # Wait for the daemon to accept commands
@@ -283,6 +402,7 @@ docker_stop() {
     # containerd it manages) to exit before anything is unmounted. Not "docker stop": containers stopped that way count
     # as stopped by the user, so those with "restart: unless-stopped" (e.g. the Store's recipes) wouldn't start again
     pid="$(docker_pid)"
+    containerd_pids="$(docker_containerd_pids "${pid}")"
 
     if [ -n "${pid}" ]; then
         log "Stopping Docker PID: ${pid} (and its containers: $(echo $(${DOCKER} ps -q 2>/dev/null)))"
@@ -295,9 +415,28 @@ docker_stop() {
         fi
     fi
 
-    for pid in $(pidof containerd); do
+    # Only Docker's own containerd: others (e.g. the k3s app's) aren't Docker's to stop
+    for pid in ${containerd_pids}; do
         wait_for_exit "${pid}" 10 || kill -9 "${pid}" 2>/dev/null
     done
+}
+
+# The containerd that dockerd started: from its pid file, or a containerd whose parent is dockerd (its PID is given)
+docker_containerd_pids() {
+    pid="$(cat /var/run/docker/containerd/containerd.pid 2>/dev/null)"
+
+    if [ -n "${pid}" ] && [ "$(cat "/proc/${pid}/comm" 2>/dev/null)" = containerd ]; then
+        echo "${pid}"
+    fi
+
+    if [ -n "$1" ]; then
+        for pid in $(pidof containerd); do
+            # Field 4 of /proc/<pid>/stat is the parent's PID (field 2, the name, has no spaces here)
+            if [ "$(awk '{print $4}' "/proc/${pid}/stat" 2>/dev/null)" = "$1" ]; then
+                echo "${pid}"
+            fi
+        done
+    fi
 }
 
 dm_cleanup() {
@@ -327,8 +466,9 @@ docker_cleanup() {
 
     dm_cleanup
 
-    # Remove cgroup stuff
-    /usr/sbin/cgroupfs-umount
+    # The cgroups are left mounted: WD's cgroupfs-umount would also try to unmount WD's own cgroup at /sys/fs/cgroup,
+    # where Docker ran in its own mount namespace (and where it didn't, nothing would put WD's back: the NAS and other
+    # apps, e.g. k3s, would be left without any). The next start finds them already set up
 }
 
 # The share of the NAS's memory that Docker and all its containers may use, in percent: the one chosen on the management
@@ -368,26 +508,25 @@ set_docker_cgroup() {
 
     log "Total RAM: ${mem_total_kb} KB"
 
-    if is_mountpoint /sys/fs/cgroup/memory; then
-        log 'Creating /sys/fs/cgroup/memory/docker'
-        mkdir -p /sys/fs/cgroup/memory/docker
-    else
-        log '/sys/fs/cgroup/memory is not a cgroup mount'
+    if ! memory="$(memory_cgroup)"; then
+        log 'No memory cgroup mounted'
 
         return 1
     fi
 
+    log "Creating ${memory}/docker"
+    mkdir -p "${memory}/docker"
     log "Docker quota: ${mem_quota} KB (${mem_percent}%)"
 
     # Can fail while Docker is running, if its containers already use more than a lower limit and can't give it back
-    if ! echo "${mem_quota}K" > /sys/fs/cgroup/memory/docker/memory.limit_in_bytes; then
-        log "Could not set the memory quota (in use: $(cat /sys/fs/cgroup/memory/docker/memory.usage_in_bytes) bytes)"
+    if ! echo "${mem_quota}K" > "${memory}/docker/memory.limit_in_bytes"; then
+        log "Could not set the memory quota (in use: $(cat "${memory}/docker/memory.usage_in_bytes") bytes)"
 
         return 1
     fi
     # Docker and all containers use the same memory limit
-    echo 1 > /sys/fs/cgroup/memory/docker/memory.use_hierarchy 2>/dev/null
-    log "Set memory quota for docker: $(cat /sys/fs/cgroup/memory/docker/memory.limit_in_bytes)"
+    echo 1 > "${memory}/docker/memory.use_hierarchy" 2>/dev/null
+    log "Set memory quota for docker: $(cat "${memory}/docker/memory.limit_in_bytes")"
 }
 
 case $1 in
@@ -425,6 +564,12 @@ case $1 in
     shutdown)
         docker_stop
         docker_cleanup
+        ;;
+    namespace)
+        # Run by docker_start in dockerd's own mount namespace: mounts the cgroups there, then becomes dockerd
+        shift
+        mount_cgroups || exit 1
+        exec "${DOCKERD}" "$@"
         ;;
     memory)
         # Applies the memory limit (e.g. after it was changed on the management page) without restarting Docker

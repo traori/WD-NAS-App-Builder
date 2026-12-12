@@ -17,10 +17,11 @@ Installs the Docker engine, Docker Compose and the [Portainer](https://www.porta
 
 - On any other model or firmware *(e.g. after a firmware update)* images are stored with containerd's `native` storage instead, which works everywhere but makes every image layer a full copy *(much more disk space, slow with large images)*. The log says when this happens; rebuild the app with `VERSION` set to the new firmware *(and `GPL_DATE` to its GPL source date)* to restore `overlayfs`, and add the previous firmware to `ALSO_FITS` if WD left the kernel alone *(the build fails if it didn't)*.
 - If loading a module ever crashes the NAS, it isn't tried again: a marker file *(`_docker/.loading-<module>`)* left behind by the crash makes Docker fall back to `native` storage. Delete the marker to try again.
+- runc needs the usual cgroup layout *(a tmpfs at `/sys/fs/cgroup`, with a folder for each controller)*, but WD mounts its own `cpu,memory` cgroup straight at `/sys/fs/cgroup`. `daemon.sh` unmounts it and mounts the controllers itself *(not with WD's `cgroupfs-mount`, which some firmware lacks)*. Where WD's mount can't be unmounted *(it's busy on the EX4100)*, Docker gets its own mount namespace *(a slave of the NAS's, so later mounts such as USB drives still reach containers)* and the layout is changed only there: the rest of the NAS keeps WD's mounts, and sees Docker's memory cgroup at `/sys/fs/cgroup/docker`.
 - Containers' published ports are forwarded by the firewall, also for connections from the NAS itself *(`"userland-proxy": false` in `daemon.json`)*: Docker's `docker-proxy` helper, which would otherwise handle connections to `127.0.0.1`, accepts them but never passes them on, on WD's NAS - so e.g. the Nginx app couldn't reach Portainer at `127.0.0.1:9000`.
 - Containers' logs are capped at 30MB each *(three files of 10MB, in `daemon.json`)* - Docker keeps them on the NAS's disk, and would otherwise let them grow forever. This applies to containers created after the setting: to apply it to an existing one, recreate it *(e.g. `docker rm -f portainer`, then restart the Docker app, which creates Portainer again - its settings are kept in the `portainer_data` volume)*.
 - Docker and all its containers share a limited part of the NAS's memory: half by default *(a third on devices with 1GB or less)*, adjustable on the management page from 25% to 90% *(e.g. after a memory upgrade)*. The rest is left for the NAS itself and its other apps.
-- Portainer is created on first start and is available on port `9000` *(HTTP)* and `9443` *(HTTPS)*.
+- Portainer is created on first start and is available on port `9000` *(HTTP)* and `9443` *(HTTPS)*. The page's Open Portainer button uses `9443` *(the browser warns about Portainer's own certificate the first time)*, or the Nginx app's address when it serves Portainer; `9000` stays for the Nginx app, which proxies to it on the NAS itself.
 
 ## Image storage
 
@@ -29,6 +30,19 @@ Images are stored by **containerd** *(Docker's image store since Docker 29; `"co
 - WD's ext4 can't store `security.*` file attributes *(its kernel is built without them)*. Docker's older image store *(`overlay2` / `vfs`)* fails to pull any image with a file capability *(e.g. `jlesage/*`: `lsetxattr ... security.capability: operation not supported`)*; containerd skips the attribute and pulls it. Such a program loses its capability, which rarely matters: Docker already lets containers bind ports below 1024, and most run as root.
 - containerd also keeps each image's compressed download next to its unpacked files, so images take roughly 30-50% more disk space than with the older store.
 - Earlier versions of the app used the older store. Its images and containers stay on disk but are no longer used *(the page and the log say so)*: pull or create them again *(e.g. reinstall recipes from the Store; volumes and bind-mounted folders are kept, so Portainer keeps its settings)*, then delete `_docker/overlay2` and `_docker/image/overlay2` *(or `vfs`)* to free their space.
+
+## ARM models
+
+WD's ARM models run their kernel with 32KB memory pages *(Intel models: 4KB)*. A program can only be loaded there if its file is laid out for pages that large *(64KB-aligned)*, and most current `linux/arm/v7` images are built for 4KB pages: their programs crash at once *(exit code 139, a segmentation fault)*, before doing anything. Docker itself, Portainer and the app's own ARM builds are fine; it's the images that decide. This was reported on an EX4100:
+
+| Base image *(arm/v7)* | 32KB pages |
+| --------------------- | ---------- |
+| Alpine 3.17 | works |
+| Alpine 3.18 and later | crash *(exit 139)* |
+| Debian Bullseye, Ubuntu 22.04 | work *(reported for QNAP's ARM models, which have the same page size)* |
+| Debian Bookworm and later, Ubuntu 24.04 | crash *(the same report)* |
+
+So an image built on an older base may work where the current one doesn't. Older bases no longer get security updates, though. The other way round is rebuilding an image on a base that works, keeping its application: [qnap-32k-containers](https://github.com/laroy-sh/qnap-32k-containers) does this for some images *(e.g. Pi-hole, Syncthing)* on QNAP's 32KB-page models. That's untested on WD's. The Store's recipes are for Intel models only.
 
 ## Management page
 
