@@ -98,3 +98,20 @@ echo "=== HOST ==="
 readlink /proc/self/ns/mnt
 grep cgroup /proc/self/mounts
 ```
+
+## BusyBox nsenter verified — 2026-12-12 09:12:00 CET
+
+The owner repeated the read-only namespace-entry test using the corrected explicit argument separator:
+
+```sh
+busybox nsenter -t 1 -m -- /bin/sh -c 'readlink /proc/self/ns/mnt; grep cgroup /proc/self/mounts'
+```
+
+**Exit code 0**. Both the entered PID-1 namespace and the original SSH shell reported `mnt:[4026531840]`; the inherited WD cgroup mounts stayed intact:
+
+```text
+cgroup /sys/fs/cgroup cgroup rw,relatime,cpu,memory 0 0
+cgroup /run/docker-cgroups/devices cgroup rw,relatime,devices 0 0
+```
+
+The `--` separator is confirmed necessary for the tested BusyBox invocation. Together with the previous successful private `unshare` test, this validates the required **namespace utilities and syntax**, but does not validate keeper lifecycle, Docker start/stop or reboot behavior. Prototype is still **not approved for live execution**.
