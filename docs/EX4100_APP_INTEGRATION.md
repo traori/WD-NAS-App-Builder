@@ -115,3 +115,16 @@ cgroup /run/docker-cgroups/devices cgroup rw,relatime,devices 0 0
 ```
 
 The `--` separator is confirmed necessary for the tested BusyBox invocation. Together with the previous successful private `unshare` test, this validates the required **namespace utilities and syntax**, but does not validate keeper lifecycle, Docker start/stop or reboot behavior. Prototype is still **not approved for live execution**.
+
+## Namespace keeper lifecycle validation — 2026-12-12 09:12:31 CET
+
+An isolated, short-lived test was performed on the NAS without changing cgroup mounts or starting Docker.
+
+- Host namespace: `mnt:[4026531840]`.
+- `busybox unshare -m --propagation private /bin/sleep 30 &` created background process **PID 7360** in namespace `mnt:[4026532257]`.
+- `busybox nsenter -t 7360 -m -- /bin/sh -c ...` succeeded (**exit 0**) and reported namespace `mnt:[4026532257]`.
+- The test terminated and waited for the background process, then returned to the host namespace `mnt:[4026531840]`.
+- Host cgroup mounts remained unchanged before/after: combined `cpu,memory` at `/sys/fs/cgroup`, devices at `/run/docker-cgroups/devices`.
+- Outer SSH script exit code **0**.
+
+**Scope:** validates basic mount namespace keeper creation, entry and cleanup. Does not verify Docker daemon, containerd/shim lifecycle, mount cleanup under running containers, WD app boot/restart, or network security. Do not activate `ex4100-runtime.sh` yet. Before deployment, verify the implementation's PID/namespace identity assumptions, ensure the app's global containerd kill loop cannot touch unrelated processes, and wire WD start/stop/dashboard consistently.
