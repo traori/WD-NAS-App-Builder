@@ -21,7 +21,8 @@ keeper_pid() {
     [ -s "$NSFILE" ] || return 1
     [ "$(readlink "/proc/$k/ns/mnt" 2>/dev/null)" = "$(cat "$NSFILE" 2>/dev/null)" ] || return 1
     # The launcher execs BusyBox sleep; the ex4100-keeper argument disappears.
-    [ "$(tr '\000' ' ' < "/proc/$k/cmdline")" = "sleep 2147483647 " ] || return 1
+    args="$(tr '\000' ' ' < "/proc/$k/cmdline")"
+    case "$args" in "sleep 2147483647 "|"$BB sleep 2147483647 ") ;; *) return 1 ;; esac
     echo "$k"
 }
 inside() {
@@ -48,13 +49,13 @@ prepare() {
 start_keeper() {
     if keeper_pid >/dev/null 2>&1; then return 0; fi
     [ ! -e "$PIDFILE" ] && [ ! -e "$NSFILE" ] || fail 'stale keeper state; inspect before retrying'
-    "$BB" unshare -m "$0" ex4100-keeper >> "$ROOT/namespace.log" 2>&1 &
+    "$BB" unshare -m --propagation private "$0" ex4100-keeper >> "$ROOT/namespace.log" 2>&1 &
     k=$!
     echo "$k" > "$PIDFILE"
     sleep 2
     ns="$(readlink "/proc/$k/ns/mnt" 2>/dev/null || true)"
     [ -n "$ns" ] && [ "$ns" != "$(host_ns)" ] || fail "keeper failed; inspect $ROOT/namespace.log"
-    printf '%s\\n' "$ns" > "$NSFILE"
+    printf '%s\n' "$ns" > "$NSFILE"
     keeper_pid >/dev/null 2>&1 || fail "keeper identity mismatch; inspect $ROOT/namespace.log"
 }
 stop_keeper() {
@@ -84,7 +85,7 @@ case "${1:-}" in
         ;;
     stop|shutdown)
         if keeper_pid >/dev/null 2>&1; then
-            inside "$APP/daemon.sh" stop
+            inside "$APP/daemon.sh" shutdown
             # Refuse to release keeper while any process remains in its mount namespace.
             k="$(keeper_pid)"
             ns="$(readlink "/proc/$k/ns/mnt")"
