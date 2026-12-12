@@ -119,3 +119,15 @@ Comparison with Test 20 official Ubuntu 26.04: 684 ELF files, one noncongruent l
 Ran disposable ARMv7 `ghcr.io/laroy-sh/qnap-web-base:latest` container on WD EX4100 with `--rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=8m --cap-drop ALL --security-opt no-new-privileges`. Inside the container: created `/tmp/original.txt`, copied it with `cp`, compared contents using `cmp`, moved the copy with `mv`, compared again, created a tar archive of both files and listed its contents via `tar -tf`.
 
 Observed `CP_OK`, `MV_OK`, `TAR_OK`, `TEST ERFOLGREICH` and **container exit code 0**. Confirms actual coreutils/tar operations and functional 32-KiB-compatible runtime in this QNAP image, beyond version reporting and static ELF audits. All writes were confined to isolated 8-MiB container tmpfs; no ports, host mounts or changes to installed Docker/Portainer/Nginx. Does not verify every installed application or general kernel compatibility.
+
+## Test 26 — Ubuntu 26.04 armhf package details (2026-12-12 15:50 local)
+
+Corrected isolated read-only `dpkg-query` run on WD EX4100 confirmed:
+
+| Package | Version | Source | Depends |
+|---|---|---|---|
+| libacl1:armhf | 2.3.2-2 | acl | libc6 (>= 2.38) |
+| libattr1:armhf | 1:2.5.2-4ubuntu0.1 | attr | libc6 (>= 2.4) |
+| libc6:armhf | 2.43-2ubuntu2.7 | — | — |
+
+All report `install ok installed` and architecture `armhf`. Container exit code **0**. Test 25's blank versions were a shell expansion issue, not missing package metadata. The known incompatible file `/usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302` belongs to `libacl1:armhf` 2.3.2-2. Consider a reproducible 32-KiB-compatible rebuild of this package, not unverified binary swapping from Ubuntu 22.04. Before any rebuild, verify the host's available linker/toolchain, package source availability and test a repaired library in an isolated container. No modifications to installed NAS services.
