@@ -32,3 +32,16 @@ Read-only `docker manifest inspect ubuntu:26.04` returned an OCI image index wit
 ## Test 13 result — 2026-12-12 14:50 local
 
 `docker pull --platform linux/arm/v7 ubuntu:26.04` succeeded (exit 0). OCI local image ID: `sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd`; architecture `arm` variant `v7`. No container launched; no host configuration changed. Next step: read-only ELF header inspection of official Ubuntu 26.04 rootfs files before any execution.
+
+## Test 14 result — 2026-12-12 14:52 local
+
+Read-only analysis of local official `ubuntu:26.04` ARMv7 OCI image layers using Python tar and ELF header parser (no container execution or host writes):
+
+| File | PT_LOAD #1 offset / vaddr / align | PT_LOAD #2 offset / vaddr / align | Both 32 KiB congruent? |
+| --- | --- | --- | --- |
+| `usr/bin/bash` | `0x0 / 0x0 / 0x10000` | `0xddbd4 / 0xedbd4 / 0x10000` | Yes |
+| `usr/bin/dash` | `0x0 / 0x0 / 0x10000` | `0x1f58c / 0x2f58c / 0x10000` | Yes |
+| `usr/lib/arm-linux-gnueabihf/ld-linux-armhf.so.3` | `0x0 / 0x0 / 0x10000` | `0x1f330 / 0x2f330 / 0x10000` | Yes |
+| `usr/lib/arm-linux-gnueabihf/libc.so.6` | `0x0 / 0x0 / 0x10000` | `0x11e818 / 0x12e818 / 0x10000` | Yes |
+
+Bash and Dash PT_INTERP: `/lib/ld-linux-armhf.so.3`; `usr/bin/sh` is a symlink to dash, `usr/lib/ld-linux-armhf.so.3` points to arm-linux-gnueabihf loader. Four ELF binaries examined. Unlike official Alpine 3.25 musl loader, all four examined Ubuntu files have 64 KiB p_align and 32 KiB congruence. This is encouraging but does **not** establish working runtime or universal compatibility of Ubuntu packages. Next: isolated, one-shot `docker run --rm --network none --read-only --entrypoint /bin/sh ubuntu:26.04 -c '...'` with no ports, volumes or privileges.
