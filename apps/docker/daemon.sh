@@ -542,6 +542,16 @@ set_docker_cgroup() {
     log "Set memory quota for docker: $(cat "${docker_group}/memory.limit_in_bytes")"
 }
 
+# EX4100 mount operations must never run from the WD host namespace.
+# The runtime controller sets this marker only after entering the keeper NS.
+if [ "$(cat /usr/local/modules/files/model 2>/dev/null)" = 'WDMyCloudEX4100' ]; then
+    if [ "${EX4100_PRIVATE_NS:-0}" != 1 ]; then
+        log 'ERROR: EX4100 daemon.sh cannot run outside private namespace'
+        exit 1
+    fi
+    DOCKER_CONFIG_FILE="${APP_PATH}/daemon.ex4100.json"
+fi
+
 case $1 in
     start)
         log 'Starting Docker'
