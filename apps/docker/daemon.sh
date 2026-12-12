@@ -40,8 +40,97 @@ is_mountpoint() {
     awk -v mnt="$1" '$2 == mnt { found = 1 } END { exit !found }' /proc/self/mounts
 }
 
+# Locate the existing cgroup-v1 mount that carries the memory controller.
+# Preserve combined CPU/memory mounts managed by WD firmware.
+memory_cgroup_mount() {
+    awk '$3 == "cgroup" {
+        n = split($4, options, ",")
+        for (i = 1; i <= n; i++) {
+            if (options[i] == "memory") {
+                print $2
+                break
+            }
+        }
+    }' /proc/self/mounts | while IFS= read -r candidate; do
+        if [ -f "${candidate}/memory.limit_in_bytes" ] &&
+           [ -f "${candidate}/memory.usage_in_bytes" ]; then
+            printf '%s\n' "${candidate}"
+            break
+        fi
+    done
+}
+
+# Some implementations of cgroupfs-mount fail when controllers are already
+# mounted. Always verify the resulting mounts, not just its return status.
+ensure_memory_cgroup_mount() {
+    CGROUP_MEMORY_MOUNT="$(memory_cgroup_mount)"
+    if [ -n "${CGROUP_MEMORY_MOUNT}" ]; then
+        log "Using existing memory cgroup: ${CGROUP_MEMORY_MOUNT}"
+        return 0
+    fi
+
+    log 'No memory cgroup mounted; running cgroupfs-mount'
+    if ! /usr/sbin/cgroupfs-mount; then
+        log 'WARNING: cgroupfs-mount returned an error; rechecking mounts'
+    fi
+    CGROUP_MEMORY_MOUNT="$(memory_cgroup_mount)"
+    if [ -z "${CGROUP_MEMORY_MOUNT}" ]; then
+        log 'ERROR: memory cgroup is unavailable after cgroupfs-mount'
+        return 1
+    fi
+    log "Using memory cgroup: ${CGROUP_MEMORY_MOUNT}"
+}
+
+# Docker 29 needs the devices cgroup v1 controller, even on a NAS where
+# firmware has mounted only the combined cpu,memory hierarchy.
+# Find an existing mount anywhere before making a new one.
+devices_cgroup_mount() {
+    awk '$3 == "cgroup" {
+        n = split($4, options, ",")
+        for (i = 1; i <= n; i++) {
+            if (options[i] == "devices") {
+                print $2
+                break
+            }
+        }
+    }' /proc/self/mounts | while IFS= read -r candidate; do
+        if [ -f "${candidate}/devices.list" ]; then
+            printf '%s\n' "${candidate}"
+            break
+        fi
+    done
+}
+
+ensure_devices_cgroup_mount() {
+    existing_devices_mount="$(devices_cgroup_mount)"
+    if [ -n "${existing_devices_mount}" ]; then
+        log "Using existing devices cgroup: ${existing_devices_mount}"
+        return 0
+    fi
+
+    # /sys/fs/cgroup is a read-only cgroup mount on the EX4100. Never
+    # attempt to remount or unmount it. /run is tmpfs and available at boot.
+    devices_mount=/run/docker-cgroups/devices
+    if ! mkdir -p "${devices_mount}"; then
+        log "ERROR: cannot create devices cgroup mount directory: ${devices_mount}"
+        return 1
+    fi
+
+    log "Mounting devices cgroup at ${devices_mount}"
+    if ! mount -t cgroup -o devices cgroup "${devices_mount}"; then
+        log 'ERROR: failed to mount devices cgroup'
+        return 1
+    fi
+    existing_devices_mount="$(devices_cgroup_mount)"
+    if [ -z "${existing_devices_mount}" ]; then
+        log 'ERROR: devices cgroup mount missing after mount attempt'
+        return 1
+    fi
+    log "Using devices cgroup: ${existing_devices_mount}"
+}
+
 is_docker_setup() {
-    if [ "$(readlink /var/lib/docker)" = "${DOCKER_ROOT}" ] && is_mountpoint /sys/fs/cgroup/memory; then
+    if [ "$(readlink /var/lib/docker)" = "${DOCKER_ROOT}" ] && [ -n "$(memory_cgroup_mount)" ]; then
         log 'Docker is setup'
 
         return 0
@@ -100,9 +189,36 @@ load_app_module() {
     rm -f "${marker}"
 }
 
-# Prints the PID of the running Docker daemon (if any)
+# In the EX4100 runtime, only the private mount namespace can own these
+# processes. Do not select or signal unrelated WD/third-party processes.
+ex4100_same_namespace() {
+    [ "${EX4100_PRIVATE_NS:-0}" = 1 ] || return 1
+    [ -r "/proc/$1/ns/mnt" ] || return 1
+    [ "$(readlink "/proc/$1/ns/mnt" 2>/dev/null)" = "$(readlink /proc/self/ns/mnt)" ]
+}
+
+ex4100_process_name() {
+    ex4100_same_namespace "$1" || return 1
+    [ "$(cat "/proc/$1/comm" 2>/dev/null)" = "$2" ]
+}
+
+# Prints the PID of the running Docker daemon (if any).
 docker_pid() {
-    pid="$(cat ${DOCKER_PID_FILE} 2>/dev/null)"
+    pid="$(cat "${DOCKER_PID_FILE}" 2>/dev/null)"
+
+    if [ "${EX4100_PRIVATE_NS:-0}" = 1 ]; then
+        if [ -n "${pid}" ] && ex4100_process_name "${pid}" dockerd; then
+            echo "${pid}"
+            return 0
+        fi
+        for pid in $(pidof dockerd 2>/dev/null); do
+            if ex4100_process_name "${pid}" dockerd; then
+                echo "${pid}"
+                return 0
+            fi
+        done
+        return 0
+    fi
 
     if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
         echo "${pid}"
@@ -138,6 +254,10 @@ docker_setup() {
         log 'Found Docker symlink'
     else
         log "Creating Docker symlink: /var/lib/docker -> ${DOCKER_ROOT}"
+        if [ -e /var/lib/docker ] && [ ! -L /var/lib/docker ]; then
+            log 'ERROR: /var/lib/docker is a real directory; refusing to remove it'
+            return 1
+        fi
         rm -f /var/lib/docker
         ln -sf "${DOCKER_ROOT}" /var/lib/docker
     fi
@@ -198,8 +318,7 @@ docker_setup() {
     load_app_module iptable_raw
 
     log 'Setting up cgroup'
-    umount /sys/fs/cgroup 2>/dev/null
-    /usr/sbin/cgroupfs-mount
+    ensure_memory_cgroup_mount || return 1
 
     # On Yosemite /dev/pts is not mounted; required for Docker container tty
     if [ ! -d /dev/pts ]; then
@@ -225,7 +344,16 @@ docker_start() {
 
     # Clear any mounts left behind by a previous Docker that didn't shut down cleanly
     dm_cleanup
-    set_docker_cgroup
+    set_docker_cgroup || {
+        log 'ERROR: unable to enforce Docker memory limit; refusing to start'
+        return 1
+    }
+    CGROUP_MEMORY_MOUNT="$(memory_cgroup_mount)"
+    [ -n "${CGROUP_MEMORY_MOUNT}" ] || return 1
+
+    # Ensure this on every daemon start, including when setup was already done.
+    # The /run mount is lost on NAS reboot; never change WD's root cgroup.
+    ensure_devices_cgroup_mount || return 1
 
     # Docker 28+ uses the iptables "raw" table to stop other machines reaching container ports that aren't published.
     # Without it (no iptable_raw module) containers can't start at all, so fall back to running without those rules
@@ -253,7 +381,10 @@ docker_start() {
 
     # Join the memory cgroup before starting the daemon, so that containerd and all containers are limited too
     log "Starting dockerd (log: ${DOCKER_LOG})"
-    sh -c 'echo $$ > /sys/fs/cgroup/memory/docker/tasks 2>/dev/null; exec "$0" --ip-masq=true --config-file "$1"' "${DOCKERD}" "${DOCKER_CONFIG_FILE}" >> "${DOCKER_LOG}" 2>&1 &
+    # Do not start an unlimited daemon if cgroup assignment fails.
+    sh -c 'read -r pid rest < /proc/self/stat || exit 1; echo "$pid" > "$1/tasks" || exit 1; shift; exec "$@"' sh \
+        "${CGROUP_MEMORY_MOUNT}/docker" "${DOCKERD}" --ip-masq=true \
+        --config-file "${DOCKER_CONFIG_FILE}" >> "${DOCKER_LOG}" 2>&1 &
     pid=$!
 
     # Wait for the daemon to accept commands
@@ -295,7 +426,16 @@ docker_stop() {
         fi
     fi
 
-    for pid in $(pidof containerd); do
+    for pid in $(pidof containerd 2>/dev/null); do
+        if [ "${EX4100_PRIVATE_NS:-0}" = 1 ]; then
+            ex4100_process_name "${pid}" containerd || continue
+            # Verify this is Docker's managed instance, not a separate service.
+            if ! tr '\000' ' ' < "/proc/${pid}/cmdline" 2>/dev/null |
+                grep -q '/var/run/docker/containerd/'; then
+                log "Skipping unrelated containerd PID: ${pid}"
+                continue
+            fi
+        fi
         wait_for_exit "${pid}" 10 || kill -9 "${pid}" 2>/dev/null
     done
 }
@@ -327,8 +467,8 @@ docker_cleanup() {
 
     dm_cleanup
 
-    # Remove cgroup stuff
-    /usr/sbin/cgroupfs-umount
+    # The NAS owns the system cgroup hierarchy; do not unmount it.
+    log 'Leaving system cgroup mounts intact'
 }
 
 # The share of the NAS's memory that Docker and all its containers may use, in percent: the one chosen on the management
@@ -368,27 +508,55 @@ set_docker_cgroup() {
 
     log "Total RAM: ${mem_total_kb} KB"
 
-    if is_mountpoint /sys/fs/cgroup/memory; then
-        log 'Creating /sys/fs/cgroup/memory/docker'
-        mkdir -p /sys/fs/cgroup/memory/docker
-    else
-        log '/sys/fs/cgroup/memory is not a cgroup mount'
-
+    CGROUP_MEMORY_MOUNT="$(memory_cgroup_mount)"
+    if [ -z "${CGROUP_MEMORY_MOUNT}" ]; then
+        log 'ERROR: memory cgroup is not mounted'
+        return 1
+    fi
+    docker_group="${CGROUP_MEMORY_MOUNT}/docker"
+    log "Creating ${docker_group}"
+    if ! mkdir -p "${docker_group}"; then
+        log 'ERROR: cannot create Docker memory cgroup'
+        return 1
+    fi
+    if [ ! -f "${docker_group}/tasks" ] || [ ! -f "${docker_group}/memory.limit_in_bytes" ]; then
+        log 'ERROR: Docker memory cgroup files are missing'
         return 1
     fi
 
     log "Docker quota: ${mem_quota} KB (${mem_percent}%)"
 
     # Can fail while Docker is running, if its containers already use more than a lower limit and can't give it back
-    if ! echo "${mem_quota}K" > /sys/fs/cgroup/memory/docker/memory.limit_in_bytes; then
-        log "Could not set the memory quota (in use: $(cat /sys/fs/cgroup/memory/docker/memory.usage_in_bytes) bytes)"
-
+    if ! (echo "${mem_quota}K" > "${docker_group}/memory.limit_in_bytes"); then
+        log "Could not set the memory quota (in use: $(cat "${docker_group}/memory.usage_in_bytes" 2>/dev/null) bytes)"
         return 1
     fi
-    # Docker and all containers use the same memory limit
-    echo 1 > /sys/fs/cgroup/memory/docker/memory.use_hierarchy 2>/dev/null
-    log "Set memory quota for docker: $(cat /sys/fs/cgroup/memory/docker/memory.limit_in_bytes)"
+    # Child container memory must count against the parent limit.
+    if [ -f "${docker_group}/memory.use_hierarchy" ] &&
+       [ "$(cat "${docker_group}/memory.use_hierarchy")" != 1 ]; then
+        if ! (echo 1 > "${docker_group}/memory.use_hierarchy"); then
+            log 'ERROR: cannot enable hierarchical Docker memory accounting'
+            return 1
+        fi
+    fi
+    log "Set memory quota for docker: $(cat "${docker_group}/memory.limit_in_bytes")"
 }
+
+# EX4100 mount operations must never run from the WD host namespace.
+# The runtime controller sets this marker only after entering the keeper NS.
+if [ "$(cat /usr/local/modules/files/model 2>/dev/null)" = 'WDMyCloudEX4100' ]; then
+    if [ "${EX4100_PRIVATE_NS:-0}" != 1 ]; then
+        log 'ERROR: EX4100 daemon.sh cannot run outside private namespace'
+        exit 1
+    fi
+    if [ "$(readlink /proc/self/ns/mnt)" = "$(readlink /proc/1/ns/mnt)" ] ||
+       [ ! -f /sys/fs/cgroup/devices/devices.list ] ||
+       [ ! -f /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then
+        log 'ERROR: EX4100 requires isolated mount namespace with devices and memory cgroup'
+        exit 1
+    fi
+    DOCKER_CONFIG_FILE="${APP_PATH}/daemon.ex4100.json"
+fi
 
 case $1 in
     start)

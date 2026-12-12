@@ -25,8 +25,27 @@
 # Load all the useful variables
 . "$1/helpers.sh" "$0" "$1"
 
+# EX4100 firmware exposes a combined cgroup-v1 hierarchy at /sys/fs/cgroup.
+# Never invoke daemon.sh directly in the WD host namespace on this model.
+MODEL="$(cat /usr/local/modules/files/model 2>/dev/null)"
+if [ "$MODEL" = 'WDMyCloudEX4100' ]; then
+    log 'EX4100: starting Docker inside a private mount namespace'
+    if ! "${APP_PATH}/ex4100-runtime.sh" start; then
+        log 'EX4100 namespace startup failed; refusing host fallback'
+        exit 1
+    fi
+
+    # Offline commissioning: avoid auto-pulling Portainer or exposing published
+    # container ports on this firmware until network access is reviewed.
+    log 'EX4100: Portainer autostart disabled during commissioning'
+    exit 0
+fi
+
 log 'Running daemon setup'
-"${APP_PATH}/daemon.sh" setup
+if ! "${APP_PATH}/daemon.sh" setup; then
+    log 'Docker setup failed'
+    exit 1
+fi
 
 # Starting is a no-op when Docker is already running, and only returns once it is ready for commands
 log 'Running daemon start'
@@ -37,6 +56,13 @@ if ! "${APP_PATH}/daemon.sh" start; then
     exit 1
 fi
 
+# During initial commissioning, keep Portainer off until dockerd is verified.
+# The marker resides beside (not inside) the app, and persists across reinstalls.
+if [ -f "${APP_PERSISTENT_DATA_PATH}/skip_portainer" ]; then
+    log 'Skipping Portainer because _docker/skip_portainer exists'
+    exit 0
+fi
+
 # Install Portainer (if there is no existing Portainer container (running or not))
 if [ -z "$(/sbin/docker ps -a -q --filter "name=^portainer$")" ]; then
     log 'installing Portainer'
@@ -44,7 +70,7 @@ if [ -z "$(/sbin/docker ps -a -q --filter "name=^portainer$")" ]; then
 
     if ! /sbin/docker run -d -p 9000:9000 -p 9443:9443 --name portainer --restart always \
         -v /var/run/docker.sock:/var/run/docker.sock \
-        -v portainer_data:/data portainer/portainer-ce:2.45.2 >> ${LOG} 2>&1; then
+        -v portainer_data:/data portainer/portainer-ce:2.45.5 >> ${LOG} 2>&1; then
         log "Portainer could not be created, see: ${APP_PERSISTENT_DATA_PATH}/docker.log"
     fi
 elif [ -z "$(/sbin/docker ps -q --filter "name=^portainer$")" ]; then

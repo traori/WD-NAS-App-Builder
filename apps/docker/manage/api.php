@@ -12,6 +12,7 @@ $restart_pid_file = '/var/run/docker_manage_restart.pid';
 $app_modules      = ['overlay', 'iptable_raw'];
 $memory_file      = $docker_root.'/memory_limit';
 $memory_cgroup    = '/sys/fs/cgroup/memory/docker';
+$is_ex4100       = trim((string)@file_get_contents('/usr/local/modules/files/model')) === 'WDMyCloudEX4100';
 
 // The shares of the NAS's memory the page offers for Docker (in percent)
 $memory_choices   = [25, 33, 50, 60, 70, 75, 80, 90];
@@ -161,6 +162,32 @@ function docker_memory(string $memory_file, string $cgroup): array
 }
 
 /**
+ * On EX4100, the Docker memory cgroup is mounted only inside the private
+ * Docker mount namespace. Never read the WD host's /sys/fs/cgroup/memory.
+ */
+function docker_memory_ex4100(string $app_path, string $memory_file): array
+{
+    $memory = docker_memory($memory_file, '/run/ex4100-docker/unmounted');
+    $cmd = 'for f in memory.limit_in_bytes memory.usage_in_bytes memory.stat; do cat "/sys/fs/cgroup/memory/docker/$f" || exit 1; done';
+    list($code, $output) = manage_run([
+        '/bin/sh', $app_path.'/ex4100-runtime.sh', 'enter',
+        '/bin/sh', '-c', $cmd,
+    ]);
+    if ($code !== 0 || !preg_match('/^(\\d+)\\s+(\\d+)\\s+/s', trim($output), $m)) {
+        return $memory;
+    }
+    $limit = (int)$m[1];
+    $usage = (int)$m[2];
+    $memory['limit'] = $limit > 0 && $limit < $memory['total'] * 2 ? $limit : 0;
+    $stat = substr(trim($output), strlen($m[0]));
+    if (preg_match('/^total_inactive_file (\\d+)/m', $stat, $inactive)) {
+        $usage = max(0, $usage - (int)$inactive[1]);
+    }
+    $memory['usage'] = $usage;
+    return $memory;
+}
+
+/**
  * Asks Portainer (on the NAS itself) whether its admin account has been created yet.
  *
  * @return bool|null Whether it has, or null if Portainer didn't say
@@ -222,7 +249,9 @@ if ($action === 'status') {
         // The Nginx app's HTTPS address for Portainer (see nginx.json), if it serves it
         'portainer_site'      => manage_nginx_site(dirname($app_path), 'http://127.0.0.1:9000'),
         'kernel'              => docker_modules($app_path, $docker_root, $app_modules),
-        'memory'              => docker_memory($memory_file, $memory_cgroup),
+        'memory'              => $is_ex4100
+            ? docker_memory_ex4100($app_path, $memory_file)
+            : docker_memory($memory_file, $memory_cgroup),
         'memory_choices'      => $memory_choices,
     ]);
 }
@@ -286,7 +315,8 @@ if ($action === 'memory') {
 
     // Applied straight away when Docker is set up; otherwise (or if the containers already use more than a lower limit)
     // it takes effect when Docker next starts
-    list($code) = manage_run(['/bin/sh', $app_path.'/daemon.sh', 'memory']);
+    $memory_controller = $is_ex4100 ? 'ex4100-runtime.sh' : 'daemon.sh';
+    list($code) = manage_run(['/bin/sh', $app_path.'/'.$memory_controller, 'memory']);
 
     manage_json(['applied' => $code === 0]);
 }
