@@ -30,12 +30,27 @@ jobs:
           sha256sum acl-2.3.2.tar.xz | tee source.sha256
           tar -xf acl-2.3.2.tar.xz
 
+      - name: Download and cross-build attr 2.5.2 development headers
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 3 https://download.savannah.gnu.org/releases/attr/attr-2.5.2.tar.gz -o attr-2.5.2.tar.gz
+          echo "39bf67452fa41d0948c2197601053f48b3d78a029389734332a6309a680c6c87  attr-2.5.2.tar.gz" | sha256sum -c -
+          tar -xf attr-2.5.2.tar.gz
+          cd attr-2.5.2
+          CC=arm-linux-gnueabihf-gcc LDFLAGS="-Wl,-z,max-page-size=65536" \\
+            ./configure --host=arm-linux-gnueabihf --prefix=/usr --disable-static
+          make -j2
+          make DESTDIR="$GITHUB_WORKSPACE/attr-stage" install
+          test -f "$GITHUB_WORKSPACE/attr-stage/usr/include/attr/error_context.h"
+          test -f "$GITHUB_WORKSPACE/attr-stage/usr/include/attr/xattr.h"
+
       - name: Cross-build ARMv7 library with 64KiB ELF alignment
         working-directory: acl-2.3.2
         run: |
           set -euxo pipefail
-          CC=arm-linux-gnueabihf-gcc \
-            LDFLAGS="-Wl,-z,max-page-size=65536" \
+          CC=arm-linux-gnueabihf-gcc \\
+            CPPFLAGS="-I$GITHUB_WORKSPACE/attr-stage/usr/include" \\
+            LDFLAGS="-L$GITHUB_WORKSPACE/attr-stage/usr/lib -Wl,-z,max-page-size=65536" \\
             ./configure --host=arm-linux-gnueabihf \
               --prefix=/usr \
               --libdir=/usr/lib/arm-linux-gnueabihf \
