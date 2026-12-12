@@ -391,3 +391,13 @@ The owner started `portainer/portainer-ce:2.45.2` (confirmed `linux/arm/v7`) as 
 Portainer initialized `portainer.db`, generated a self-signed TLS certificate and created an initial setup token. The user-provided test log redacted its token; **never publish raw Portainer logs containing setup tokens**, private keys, or device-specific details. Portainer logs note listeners on ports 8000 and 9000 **inside the container**; they were not host-published. Do not mistake Docker's EXPOSE metadata for public port mappings.
 
 The separate Portainer container has **not** been proven to manage the Docker engine yet; the initial admin account and local Docker endpoint should be tested over a Windows SSH tunnel to `127.0.0.1:19443`. Docker socket access grants extremely broad NAS-level privileges; ensure only an administrator can reach the interface. Keep WD app `start.sh` unchanged; EX4100 Portainer autostart remains disabled. No NAS-specific LAN addresses, account names, full container IDs or setup secrets appear here.
+
+## Stage 6d — Portainer successfully manages local Docker engine (2026-12-12)
+
+The owner completed Portainer's initial administrator setup through the **Windows SSH tunnel** to the NAS's loopback-only HTTPS published port. In the Portainer dashboard, the `local` environment successfully appeared as **Standalone 29.10.2**, connection URL `/var/run/docker.sock`. Dashboard resource counts: **0 stacks**, **1 running container, 0 stopped**, **2 images**, **1 volume**, **3 networks**. These figures are consistent with the previously verified live Portainer container, retained `hello-world` and Portainer images, Portainer data volume, and Docker's default bridge/host/none networks.
+
+**Conclusion: PASS for Portainer web UI, local Docker API socket connectivity, and reading Docker resource inventory on actual ARMv7 hardware.** This does not yet test creating/removing containers through the Portainer UI. No external NAS-LAN port is published for Portainer.
+
+Portainer UI announces **2.45.5 available** while **2.45.2** is installed. Proposed next step is first verify/pull the `linux/arm/v7` 2.45.5 image, then create a private **cold backup** of `portainer_data` while the Portainer container is stopped, and recreate the container with exactly the same loopback HTTPS mapping, Docker socket and named volume. Do not remove the volume, copy credentials into logs, or alter the WD app autostart during this change. Preserve potential rollback path, noting the database may be migrated by the newer version.
+
+Privacy: exclude NAS/PC addresses, credentials, actual setup token and any full container IDs.
