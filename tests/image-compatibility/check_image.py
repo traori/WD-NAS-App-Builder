@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Read-only Docker image ELF/page-size audit. No container execution."""
+"""Streaming read-only Docker image ELF/page-size audit. No container execution."""
 import argparse
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -13,6 +14,7 @@ PT_LOAD = 1
 PT_INTERP = 3
 PT_DYNAMIC = 2
 EM_ARM = 40
+BLOB_RE = re.compile(r"^blobs/sha256/[0-9a-f]{64}$")
 
 def elf_info(blob, page_size):
     if len(blob) < 52 or blob[:4] != b'\x7fELF':
@@ -68,80 +70,93 @@ def inspect_image(image):
             "entrypoint": details.get('Config', {}).get('Entrypoint'),
             "cmd": details.get('Config', {}).get('Cmd')}
 
-def image_layers(outer):
-    names = set(outer.getnames())
-    if 'manifest.json' in names:
-        manifests = json.load(outer.extractfile('manifest.json'))
-        if not manifests:
-            raise RuntimeError('empty Docker manifest')
-        return [s for s in manifests[0]['Layers']]
-    if 'index.json' in names:
-        index = json.load(outer.extractfile('index.json'))
-        manifests = index.get('manifests', [])
-        if not manifests:
-            raise RuntimeError('OCI index has no manifests')
-        desc = manifests[0]
-        while True:
-            algo, digest = desc['digest'].split(':', 1)
-            manifest = json.load(outer.extractfile(f'blobs/{algo}/{digest}'))
-            if 'layers' in manifest:
-                return [f"blobs/{s['digest'].replace(':', '/')}" for s in manifest['layers']]
-            desc = manifest['manifests'][0]
-    raise RuntimeError('unknown docker save format')
+def normalize_path(name):
+    while name.startswith('./'):
+        name = name[2:]
+    return name.lstrip('/')
 
-def scan(image, page_size, limit, max_binary_size):
-    import tempfile
-    with tempfile.TemporaryFile() as temp:
-        proc = subprocess.Popen(['docker', 'image', 'save', image], stdout=temp, stderr=subprocess.PIPE)
-        _, err = proc.communicate()
-        if proc.returncode:
-            raise RuntimeError('docker image save failed: ' + err.decode('utf-8', 'replace'))
-        temp.seek(0)
-        with tarfile.open(fileobj=temp, mode='r:') as archive:
-            entries = {}
-            for layerpath in image_layers(archive):
-                handle = archive.extractfile(layerpath)
+def candidate_layer(name):
+    return name == 'layer.tar' or name.endswith('/layer.tar') or bool(BLOB_RE.fullmatch(name))
+
+def scan_layer(stream, entries, counts, page_size, max_binary_size):
+    # OCI blob candidates may contain JSON configs/manifests, not tar layers.
+    try:
+        layer = tarfile.open(fileobj=stream, mode='r|*')
+    except (tarfile.ReadError, EOFError):
+        return False
+    with layer:
+        for entry in layer:
+            name = normalize_path(entry.name)
+            parent, base = os.path.split(name)
+            if base.startswith('.wh.'):
+                if base == '.wh..wh..opq':
+                    prefix = parent + '/' if parent else ''
+                    for old in list(entries):
+                        if old.startswith(prefix):
+                            del entries[old]
+                else:
+                    entries.pop(os.path.join(parent, base[4:]), None)
+                continue
+            if entry.isfile():
+                if entry.size > max_binary_size:
+                    counts['oversize_files_skipped'] += 1
+                    entries.pop(name, None)
+                    continue
+                handle = layer.extractfile(entry)
                 if handle is None:
                     continue
-                with tarfile.open(fileobj=handle, mode='r|*') as layer:
-                    for entry in layer:
-                        name = entry.name.lstrip('./')
-                        parent, base = os.path.split(name)
-                        if base.startswith('.wh.'):
-                            if base == '.wh..wh..opq':
-                                prefix = parent + '/' if parent else ''
-                                for old in list(entries):
-                                    if old.startswith(prefix):
-                                        del entries[old]
-                            else:
-                                entries.pop(os.path.join(parent, base[4:]), None)
-                            continue
-                        if entry.isfile() and entry.size <= max_binary_size:
-                            stream = layer.extractfile(entry)
-                            if stream:
-                                info = elf_info(stream.read(), page_size)
-                                if info:
-                                    entries[name] = info
-                                else:
-                                    entries.pop(name, None)
-            counts = Counter()
-            issues, warnings = [], []
-            for path, info in sorted(entries.items()):
-                counts['elf_files'] += 1
-                if info.get('error'):
-                    counts['invalid_elf'] += 1
-                    warnings.append({'path': path, **info})
+                info = elf_info(handle.read(), page_size)
+                if info:
+                    entries[name] = info
                 else:
-                    counts['elf32_arm' if info['class'] == 'ELF32' and info['machine'] == EM_ARM else 'other_elf'] += 1
-                    if info['page_size_incongruent']:
-                        counts['incongruent'] += 1
-                        issues.append({'path': path, **info})
-                    elif info['small_load_alignment']:
-                        counts['small_alignment_only'] += 1
-                        warnings.append({'path': path, **info})
-            return {'counts': dict(counts), 'incongruent': issues[:limit], 'warnings': warnings[:limit],
-                    'truncated_output': len(issues) > limit or len(warnings) > limit,
-                    'note': 'ELF congruence is a static indicator, not an execution guarantee. Large files above max size are skipped.'}
+                    entries.pop(name, None)
+            elif entry.issym() or entry.islnk():
+                entries.pop(name, None)
+    return True
+
+def scan(image, page_size, limit, max_binary_size):
+    # Read docker's tar stream directly; /tmp does not hold a complete copy.
+    proc = subprocess.Popen(['docker', 'image', 'save', image],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+    entries, counts = {}, Counter()
+    try:
+        with proc.stdout:
+            with tarfile.open(fileobj=proc.stdout, mode='r|*') as archive:
+                for member in archive:
+                    name = normalize_path(member.name)
+                    if not member.isfile() or not candidate_layer(name):
+                        continue
+                    handle = archive.extractfile(member)
+                    if handle is not None and scan_layer(handle, entries, counts, page_size, max_binary_size):
+                        counts['layers_examined'] += 1
+        rc = proc.wait()
+        if rc:
+            raise RuntimeError(f'docker image save failed with exit code {rc}')
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        raise
+    if not counts['layers_examined']:
+        raise RuntimeError('No Docker or OCI image layers found in streamed archive')
+    issues, warnings = [], []
+    for path, info in sorted(entries.items()):
+        counts['elf_files'] += 1
+        if info.get('error'):
+            counts['invalid_elf'] += 1
+            warnings.append({'path': path, **info})
+        else:
+            counts['elf32_arm' if info['class'] == 'ELF32' and info['machine'] == EM_ARM else 'other_elf'] += 1
+            if info['page_size_incongruent']:
+                counts['incongruent'] += 1
+                issues.append({'path': path, **info})
+            elif info['small_load_alignment']:
+                counts['small_alignment_only'] += 1
+                warnings.append({'path': path, **info})
+    return {'counts': dict(counts), 'incongruent': issues[:limit], 'warnings': warnings[:limit],
+            'truncated_output': len(issues) > limit or len(warnings) > limit,
+            'note': ('ELF congruence is a static indicator, not an execution guarantee. '
+                     'No full-image temporary file used; oversized files and unusual image formats may be skipped.')}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
