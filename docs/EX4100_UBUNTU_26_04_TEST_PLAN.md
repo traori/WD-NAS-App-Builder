@@ -168,3 +168,19 @@ Next step: use `docker manifest inspect --verbose` to check the single-image pla
 GitHub Actions run `48989905026` status `completed`, conclusion **failure** (not cancelled). ARMHF cross-compiler setup and acl 2.3.2 source download both passed. The `Cross-build ARMv7 library` configure step failed with `FATAL ERROR: attr/error_context.h does not exist. Install the extended attributes (attr) development package.` No libacl artifact was built or uploaded; no NAS state changed.
 
 Workflow updated in commit `7bf9250e5327b5bfd972d5f9b447c9dcd2db301b`: fetch attr 2.5.2 upstream source (SHA256-verified), cross-build/install development headers in isolated staging directory, set acl `CPPFLAGS`/ `LDFLAGS` to point to staged attr. **Fix unverified until a subsequent Actions run succeeds.** Confirm not to label build as cancelled or solved without a green build. Artifact remains experimental; upstream acl 2.3.2 is not a byte-identical Ubuntu-patched 2.3.2-2 source and needs ABI/runtime validation.
+
+## GitHub Actions libacl experiment — fourth run SUCCESS (2026-12-12)
+
+Run `48990350948`, conclusion **success**, all steps completed successfully (including attr 2.5.2 cross-build, acl 2.3.2 cross-build, ELF audit and artifact upload). Built `stage/usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302` as ARM ELF32 DYN hard-float with SONAME `libacl.so.1`; readelf dependencies `libc.so.6` and `ld-linux-armhf.so.3`.
+
+ELF PT_LOAD segments:
+
+```
+PT_LOAD offset=0x0    vaddr=0x0     align=0x10000
+PT_LOAD offset=0xfef0 vaddr=0x1fef0 align=0x10000
+PASS: ARM ELF32 PT_LOAD congruent and aligned for 32KiB
+```
+
+Uploaded artifact `ex4100-libacl-armhf-32k-experiment`, artifact ID `16624065428`, run artifact URL `https://github.com/traori/WD-NAS-App-Builder/actions/runs/48990350948/artifacts/16624065428`; ZIP size 191063 bytes, artifact ZIP SHA256 `80f6d1c2ceaa2158effe13ef29e53f8ae6c45e026adb8fc1a5910ae3789110f8`.
+
+**Important:** Build success and aligned segments do **not** yet prove compatibility with Ubuntu 26.04 glibc (our cross toolchain is Ubuntu 24.04 with glibc 2.39), package-level ABI/symbol versioning, or actual loading on the NAS's 32KiB kernel. Next test must be confined to a disposable Ubuntu 26.04 container; do not overwrite any original NAS binaries or working images. The upstream source is not Ubuntu's patched libacl1 2.3.2-2 source.
