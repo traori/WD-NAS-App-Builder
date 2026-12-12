@@ -209,3 +209,11 @@ SSH exit code: 0
 **Result: PASS — full NAS reboot restarts Docker and the persistent test container automatically.** This completes the baseline running-container lifecycle checks for this single no-network ARMv7 test image. It does **not** validate bridge networking or the shutdown of more complex applications with mounted volumes.
 
 **Next:** safely remove `ex4100-lifecycle-test` (which is still running) and, if no longer needed, its specially created `ex4100-busybox:lifecycle` image. Preserve unrelated containers/images and all `_docker` data. Then perform a network-security capability audit before considering Portainer.
+
+## Stage 4 — test artifacts cleaned up successfully (2026-12-12 10:31:26 CET)
+
+The owner stopped and removed the exact test container `ex4100-lifecycle-test` and removed image `ex4100-busybox:lifecycle`. Docker confirmed untagging/deletion of imported image `sha256:70fd1e661119d79d95836e8b20dc1645fe0d42b68c4689c8ada374fdf44b8948`.
+
+The final state was **zero containers**, only existing `hello-world:latest` image (`8c1bdbe92e92`), Docker `29.10.2` / `native` still running, overall SSH exit code **0**.
+
+**Stage 4: COMPLETE / PASS, cleanup confirmed.** Next stage is a read-only Docker networking and packet-filter capabilities audit; keep Portainer auto-start disabled and avoid starting networked containers before reviewing findings.
