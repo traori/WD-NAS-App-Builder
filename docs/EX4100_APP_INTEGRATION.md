@@ -1,0 +1,44 @@
+# EX4100 Docker 29.10.2 WD App integration (experimental)
+
+The EX4100 needs an **isolated mount namespace**, because the firmware's `cpu,memory` cgroup-v1 mount is directly at `/sys/fs/cgroup`. The 2026-12-12 09:05 proof of concept ran ARMv7 hello-world with a private namespace, the standard combined cgroup-v1 layout, and Docker's **native** snapshotter. See [diagnostics](EX4100_DOCKER_29_DIAGNOSTICS.md).
+
+## Design constraints
+
+- **Never** unmount or remount `/sys/fs/cgroup` in the host mount namespace. Unshare mount namespace first; set all mount propagation private; only then unmount the inherited mounts.
+- The prototype `apps/docker/ex4100-runtime.sh` isolates the mount operations and holds a keeper process. Do **not** install or activate it on a live NAS until the namespace-keeper and stop-process tests are reviewed and verified.
+- Keep existing data under `_docker`; do not clear containerd metadata or reinstall Docker to test.
+- A native snapshotter override must be explicit, not inferred from absence of overlayfs.
+- Docker's default direct-access rules are unavailable without `iptable_raw`. With `DOCKER_INSECURE_NO_IPTABLES_RAW=1`, treat bridge networking and published ports as unsafe for production until tested and protected separately. Use `--network none` for the first functional tests.
+- The EX4100 namespace is a **mount** namespace, not a network namespace or separate kernel cgroup hierarchy; cgroup controller state remains shared.
+
+## Integration blockers before activating WD app startup
+
+1. Confirm BusyBox supports `unshare -m` and `nsenter -t PID -m -- command` on this firmware; otherwise use a verified compatible invocation.
+2. Ensure the namespace keeper PID is stable and bound to the exact expected executable; avoid stale-PID reuse and verify namespace identity.
+3. Ensure dockerd and all containerd/shim/container processes have exited before releasing the keeper. Do not use global `pidof containerd` to kill unrelated processes.
+4. App `start.sh`, `stop.sh`, dashboard restart, and memory-setting paths must all delegate to the namespace controller, not call `daemon.sh` directly from the host.
+5. The management API uses `/sys/fs/cgroup/memory/docker` from the host and needs a namespace-aware, safe read of memory quota and usage.
+6. Ensure namespace launch failure never proceeds to the official `daemon.sh` host mount path.
+7. Native snapshotter needs an EX4100-specific persistent config, leaving other WD models unchanged. A package upgrade must preserve the existing `_docker` data.
+8. Validate repeated stop/start, unexpected child exit, and restart/reboot on real hardware before calling this production ready.
+
+## Non-destructive NAS inspection
+
+Run the following over SSH and share the output. It does **not** change mounts, data, or processes.
+
+```sh
+echo '=== BusyBox and namespace support ==='
+busybox | head -n 3
+busybox --list | grep -E '^(unshare|nsenter|sleep)$'
+echo '=== Model and cgroups ==='
+cat /usr/local/modules/files/model
+grep 'cgroup' /proc/self/mounts
+echo '=== Docker processes ==='
+ps | grep -E '[d]ockerd|[c]ontainerd|[r]unc'
+echo '=== Active driver configuration ==='
+cat /mnt/HD/HD_a2/Nas_Prog/docker/daemon.json
+echo '=== Docker state ==='
+/mnt/HD/HD_a2/Nas_Prog/docker/daemon.sh status
+```
+
+Status: source prototype documented in branch; no production package or automatic WD app activation has been tested. Stop here until the inspection and process-model audit are complete.
