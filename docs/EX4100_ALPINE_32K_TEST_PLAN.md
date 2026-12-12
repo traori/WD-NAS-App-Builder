@@ -88,3 +88,16 @@ docker run --rm --network none --read-only --entrypoint /bin/busybox alpine:3.25
 ```
 
 This confirms the Alpine 3.25 minimal runtime failure. No ports, bind mounts, existing container changes, or persistent test containers were involved. Combined with tests 04/07, the Alpine 3.25 musl loader's second PT_LOAD segment has `p_offset=0x82d6c`, `p_vaddr=0x83d6c`, `p_align=0x1000`, failing 32 KiB congruence, unlike Alpine 3.17's corresponding segment. Root-cause hypothesis is strongly supported, but exact crash instruction/load path has not been traced. Next: read-only inspect PT_INTERP and DT_NEEDED to separate BusyBox and musl loader behavior.
+
+## ELF interpreter and dynamic dependency results — test 09, 2026-12-12 14:30 local
+
+Read-only comparison of official Alpine 3.17 and 3.25 ARMv7 OCI image layers using Python ELF program/dynamic headers:
+
+| Image | Object | ELF type | e_machine | PT_INTERP | PT_DYNAMIC | DT_NEEDED |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3.17 | /bin/busybox | DYN | 40 (ARM) | /lib/ld-musl-armhf.so.1 | yes | libc.musl-armv7.so.1 |
+| 3.25 | /bin/busybox | DYN | 40 (ARM) | /lib/ld-musl-armhf.so.1 | yes | libc.musl-armv7.so.1 |
+| 3.17 | /lib/ld-musl-armhf.so.1 | DYN | 40 | none | yes | none |
+| 3.25 | /lib/ld-musl-armhf.so.1 | DYN | 40 | none | yes | none |
+
+Both BusyBox versions use the same interpreter path and needed library name. This is consistent with (but does not independently prove) the loader ELF layout being the principal difference. Next diagnostic should execute the dynamic loader **directly** in a disposable, offline, read-only 3.25 container, and contrast with a known-working 3.17 invocation, without modifying installed Docker/Portainer/Nginx.
