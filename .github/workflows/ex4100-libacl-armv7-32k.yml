@@ -1,0 +1,82 @@
+name: EX4100 libacl ARMv7 32KiB experiment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-libacl-armhf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Install cross compilation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf \
+            libc6-dev-armhf-cross make curl xz-utils file python3
+
+      - name: Download acl 2.3.2 upstream source
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 3 https://download.savannah.gnu.org/releases/acl/acl-2.3.2.tar.xz -o acl-2.3.2.tar.xz
+          sha256sum acl-2.3.2.tar.xz | tee source.sha256
+          tar -xf acl-2.3.2.tar.xz
+
+      - name: Cross-build ARMv7 library with 64KiB ELF alignment
+        working-directory: acl-2.3.2
+        run: |
+          set -euxo pipefail
+          CC=arm-linux-gnueabihf-gcc \
+            LDFLAGS="-Wl,-z,max-page-size=65536" \
+            ./configure --host=arm-linux-gnueabihf \
+              --prefix=/usr \
+              --libdir=/usr/lib/arm-linux-gnueabihf \
+              --disable-static
+          make -j2 V=1
+          make DESTDIR="$GITHUB_WORKSPACE/stage" install
+
+      - name: Inspect ELF layout and package result
+        run: |
+          set -euxo pipefail
+          find stage -type f -name 'libacl.so.*' -print
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          libs = [p for p in Path("stage").rglob("libacl.so.*") if p.is_file() and not p.is_symlink()]
+          if len(libs) != 1:
+              raise SystemExit(f"Expected exactly one real versioned libacl, found: {libs}")
+          p = libs[0]
+          b = p.read_bytes()
+          if b[:5] != b'\x7fELF\x01' or struct.unpack_from('<H', b, 18)[0] != 40:
+              raise SystemExit(f"Not ELF32 little-endian ARM: {p}")
+          phoff = struct.unpack_from('<I', b, 28)[0]
+          entsize, num = struct.unpack_from('<HH', b, 42)
+          loads = []
+          for i in range(num):
+              row = struct.unpack_from('<IIIIIIII', b, phoff + entsize * i)
+              if row[0] == 1:
+                  offset, vaddr, align = row[1], row[2], row[7]
+                  print(f"PT_LOAD offset={offset:#x} vaddr={vaddr:#x} align={align:#x}")
+                  loads.append((offset, vaddr, align))
+                  if (vaddr-offset) % 32768:
+                      raise SystemExit("FAILED: non-congruent PT_LOAD on 32KiB")
+                  if align < 32768:
+                      raise SystemExit("FAILED: PT_LOAD alignment below 32KiB")
+          if not loads:
+              raise SystemExit("No PT_LOAD headers")
+          print("PASS: ARM ELF32 PT_LOAD congruent and aligned for 32KiB")
+          PY
+          arm-linux-gnueabihf-readelf -hW stage/usr/lib/arm-linux-gnueabihf/libacl.so.* | head -n 25
+          arm-linux-gnueabihf-readelf -dW stage/usr/lib/arm-linux-gnueabihf/libacl.so.* | grep -E 'NEEDED|SONAME' || true
+
+      - name: Upload experiment artifacts (not a validated Ubuntu package)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex4100-libacl-armhf-32k-experiment
+          path: |
+            stage/usr/lib/arm-linux-gnueabihf/libacl.so*
+            source.sha256
+          if-no-files-found: error
