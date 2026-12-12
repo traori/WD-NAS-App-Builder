@@ -453,3 +453,11 @@ The owner asked why 2.45.2 was used and requested adopting the tested 2.45.5. Th
 **Scope:** This commit changes the source pin only. It does NOT rebuild or install a WD application `.bin`, upgrade existing NAS containers, remove the EX4100 commissioning guard, or enable any ports. On EX4100, `start.sh` still deliberately returns after Docker namespace startup, leaving Portainer managed separately under `unless-stopped` with `127.0.0.1:19443:9443`. On other models, the legacy first-run publishing configuration (9000 and 9443 on all host interfaces) still exists; secure EX4100 autostart integration remains a separate task, not achieved merely by bumping the version.
 
 Privacy: exclude identifiable LAN and account data.
+
+## Stage 6k — full EX4100 NAS reboot + automatic Portainer recovery PASS (2026-12-12 11:36 CET)
+
+The owner performed a **full NAS system reboot**, then ran an SSH health check. NAS uptime was 8 minutes at the check; Docker Engine reported **29.10.2**, `native` storage, **cgroup v1**. The preexisting Portainer CE **2.45.5** container was automatically running (`Running=true`; Docker status `Up 5 minutes`) with restart policy **`unless-stopped`**. Its HTTPS mapping remained **`127.0.0.1:19443 -> 9443/tcp`**, and NAS-local HTTPS probe returned **HTTP 200**. The local persistent `portainer_data` volume remained present. Diagnostic command exited **0**.
+
+**Conclusion:** PASS on real EX4100 hardware for automatic Docker Engine startup through the WD app after full reboot, Docker restart-manager restoration of the existing Portainer container, preservation of loopback HTTPS mapping, and HTTPS endpoint readiness. It is not necessary to modify EX4100 `start.sh` solely to restore this preexisting container after reboot. Separate source decisions remain for first install, new app package builds, dashboard Portainer link/status and upgrade behavior. Missing `iptable_raw`/direct-routing isolation risk still remains.
+
+Do not upload user LAN IPs, SSH usernames, identifying hardware details, credentials, setup tokens or raw log files into the public repo. Preserve the private pre-2.45.5 database backup and old image until upgrade/persistence confidence is sufficient.
