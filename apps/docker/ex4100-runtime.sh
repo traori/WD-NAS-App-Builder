@@ -25,7 +25,8 @@ keeper_pid() {
 }
 inside() {
     k="$(keeper_pid)" || fail 'Docker namespace not active'
-    "$BB" nsenter -t "$k" -m "$@"
+    # BusyBox -m accepts an optional FILE. -- separates the command from options.
+    "$BB" nsenter -t "$k" -m -- "$@"
 }
 prepare() {
     mount --make-rprivate / || exit 1
