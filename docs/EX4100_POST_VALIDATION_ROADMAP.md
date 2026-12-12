@@ -70,3 +70,19 @@ Latest controller errors: none
 ```
 
 Approximate memory usage excluding inactive file cache: **45,023,232 bytes (~42.9 MiB)**; limit **~671.6 MiB**. This confirms namespace access and expected cgroup values. It **does not yet validate the WD OS5 dashboard rendering or its API's memory parsing**. Next check the management page's displayed percentage, limit, usage and status without changing settings. Keep the 33% limit unchanged until that UI check is done.
+
+## Stage 1 — WD OS5 dashboard presentation verified (2026-12-12)
+
+The owner reported the following values from the actual WD OS5 Docker management page:
+
+| Field | Display |
+| --- | --- |
+| Status | Running |
+| Version | 29.10.2 |
+| Image storage | containerd, native (every image layer is a full copy - uses much more disk space) |
+| Kernel modules | overlay: not built for this model, iptable_raw: not built for this model |
+| Memory | up to 0.7 GB of the NAS's 2.0 GB (33%) - containers use 0.0 GB, 1.2 GB free in the NAS |
+
+**Result: PASS for read-only dashboard status, version, storage driver, kernel module and memory display.** The 0.0 GB container usage is consistent with the earlier ~42.9 MiB estimate rounded to one decimal place in GB, so does not by itself indicate a bug. The user's display confirms the dashboard is reading data without new namespace-controller errors.
+
+**Next stage:** change the memory limit through the UI to a modestly higher available option (only with no containers running), verify the persisted percent and effective cgroup bytes, then restore 33%. The exact supported dropdown values should be read from the UI; do not assume 40% is offered.
