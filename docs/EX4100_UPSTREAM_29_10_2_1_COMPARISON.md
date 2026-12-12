@@ -1,0 +1,52 @@
+# EX4100: Paul Norman's upstream namespace implementation vs. validated fork
+
+**Reviewed:** 2026-12-12. **Review type:** source comparison only; upstream binary not installed or tested on this EX4100.
+
+**References**
+- Upstream issue discussion: https://github.com/traori/WD-NAS-App-Builder/issues/2#issuecomment-7649998049
+- Upstream source: https://github.com/paul-norman/WD-NAS-App-Builder/tree/main/apps/docker
+- Validated fork: https://github.com/traori/WD-NAS-App-Builder/tree/fix/ex4100-cgroup-v1/apps/docker
+- Hardware validation: [EX4100_DOCKER_29_10_2_HARDWARE_VALIDATION.md](EX4100_DOCKER_29_10_2_HARDWARE_VALIDATION.md)
+- Post-validation roadmap: [EX4100_POST_VALIDATION_ROADMAP.md](EX4100_POST_VALIDATION_ROADMAP.md)
+
+## Summary
+
+Paul has announced upstream **Docker 29.10.2-1**. The upstream `daemon.sh` now tries conventional host cgroup mounting, and when WD's mount cannot be unmounted it starts dockerd under `unshare -m --propagation slave` with `daemon.sh namespace` rebuilding the cgroups. It automatically chooses `--storage-driver=native` if OverlayFS is not available. These match two core technical findings of the fork's real EX4100 testing. The upstream implementation is simpler and model-agnostic but has **not yet passed physical EX4100 acceptance testing**.
+
+| Area | Upstream source at review | Validated fork | Implication |
+| --- | --- | --- | --- |
+| Entry point | `start.sh` calls `daemon.sh setup/start` on all models | EX4100 branch delegates to `ex4100-runtime.sh` | Separate WD-app lifecycle paths |
+| WD cgroup hierarchy | `mount_cgroups` first tries unmount in host; if it fails, daemon start uses private mount namespace | On EX4100 always enters private namespace before cgroup mount changes | Upstream preserves model compatibility, fallback is untested |
+| Namespace propagation | `unshare -m --propagation slave` | BusyBox unshare with private propagation, persistent keeper and nsenter | Check mount behavior and service restart/teardown |
+| Namespace lifetime | Namespace entered when starting dockerd; no separate keeper | Keeper PID persists and daemon ops re-enter namespace | Avoid assuming equivalent cleanup |
+| Storage | `--storage-driver=native` added when `overlay` not in `/proc/filesystems` | EX4100-specific `daemon.ex4100.json` pins native | Both intended native, verify actual `docker info` |
+| Memory cgroup | Startup assigns daemon process to host-visible `memory_cgroup()/docker/tasks`; per-model handling | Tested namespace operations and 33% limit | Verify real quota and failure modes |
+| Stop/shutdown | Upstream `docker_stop` loops over `pidof containerd` and `docker_cleanup` may invoke `cgroupfs-umount` | Fork on EX4100 guards managed processes and preserves host cgroups | **Source-level concern:** verify no unrelated process/mount affected before testing shutdown |
+| Portainer | Upstream publishes HTTP 9000 and HTTPS 9443 when newly creating `portainer` | On EX4100 start script exits before Portainer creation; preexisting CE 2.45.5 is localhost-only | Existing container should be detected by name; avoid recreating or changing volume/ports |
+| Portainer image version | Upstream start script pins 2.45.2 at review | Fork pins 2.45.5; NAS uses 2.45.5 | Image pin does not automatically upgrade an existing container |
+| Network direct-access security | `DOCKER_INSECURE_NO_IPTABLES_RAW=1` if raw unavailable | Same limitation | Missing raw table remains security limitation; LAN subnet no-route tests do not prove full isolation |
+
+## Source-level observations requiring validation
+
+1. **Host namespace unmount attempt:** upstream `docker_setup()` may invoke `mount_cgroups()` on the host. Previously EX4100 `umount /sys/fs/cgroup` failed with target busy and did not disrupt the host. Do not assume it always fails safely. Observe mount list before and after without force-unmount or manual changes.
+2. **Namespace startup:** upstream falls back only if `memory_cgroup` exists and `unshare_command` returns a command. Its exact invocation uses `unshare -m --propagation slave`, and the availability/options of the NAS BusyBox/util-linux executable need to be verified before trusting it. The upstream `namespace` mode invokes `mount_cgroups` then `exec dockerd`.
+3. **Stop path:** upstream `docker_stop()` loops over all `pidof containerd`; without confirming ownership, a separate containerd service could potentially be affected. Investigate actual EX4100 process trees first. Upstream `docker_cleanup()` runs `/usr/sbin/cgroupfs-umount` if installed, so inspect its presence/behavior before WD disable, reinstall or uninstall.
+4. **Memory:** on successful startup verify memory quota in cgroup as well as exposed dashboard value; ensure a failure to join memory cgroup does not silently leave unlimited daemon. Both implementations need real hardware checks.
+5. **Existing Portainer:** with a container named `portainer`, upstream start script does not create another container; the running CE 2.45.5 `127.0.0.1:19443:9443` instance and `portainer_data` should remain. **Do not remove the container or volume to test this**.
+6. **Networking:** successful localhost port publishing is not proof of protection against directly routed container-subnet packets while `iptable_raw` is missing.
+
+## Safe validation plan (do not execute automatically)
+
+**Stage A — Read-only preflight on current working installation.** Verify upstream package/build artifact actually corresponds to reviewed source. Record WD app build version and Docker/Portainer status, restart policy, volume, exact port mapping, host `/proc/mounts` cgroup lines, presence and supported flags of `unshare`, presence of `cgroupfs-umount`, and Docker/containerd process tree. Do not print private IPs, credentials or setup tokens in publication logs.
+
+**Stage B — Preserve rollback.** Privately back up the `_docker` configuration and critical data (especially `portainer_data`) and record verified checksums/permissions. Ensure compatible restorable 29.10.2-4 WD app installation package is locally available before any replacement. Confirm the WD app reinstall sequence does not delete `_docker` or change the current cgroup mount in a damaging way. Keep pre-2.45.5 Portainer backup.
+
+**Stage C — Upstream first launch, *only after* A+B.** Install a verified released upstream build, without manually unmounting host cgroups. Check `/tmp/debug_apkg`, successful daemon startup, `docker info` and standard mount layout inside namespace, `docker run --rm hello-world`, published TCP/HTTP port check, and Portainer CE 2.45.5 status. Since upstream automatically uses default Portainer publishing only when no existing container named `portainer` exists, retain that container.
+
+**Stage D — Lifecycle.** Test WD UI Docker restart, Docker/containerd termination, volume persistence, Portainer auto-recovery, and full NAS reboot. Disable/enable or reinstall only after checking global stop/cleanup risks. Roll back promptly if daemon cannot start or any host cgroup is disturbed.
+
+**Stage E — Report upstream.** Provide Paul concise, sanitized evidence: package version, architecture, Docker info driver/cgroup, `hello-world`, bridge published-port result, lifecycle results, and exact relevant log errors, without LAN IPs, MACs, setup tokens, passwords or sensitive host identifiers.
+
+## Interim decision
+
+**Keep the already functioning 29.10.2-4 fork installed.** Source comparison is positive, but no upstream binary or kernel behavior has been validated yet. No changes to the NAS or to the original developer's Nginx/Portainer general dashboard logic are part of this comparison.
