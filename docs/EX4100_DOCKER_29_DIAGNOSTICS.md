@@ -225,6 +225,22 @@ This is a **successful full-data-copy comparison**, so the original data content
 
 Next isolate the effect of Docker's private mount namespace layout, then its memory cgroup and process lifecycle. Keep all production Docker data and the live WD mount structure intact.
 
+
+## 8c. Follow-up: copied-data containerd boots in corrected cgroup mount namespace (08:59)
+
+Inside \`busybox unshare -m sh -c '...'\` with \`mount --make-rprivate /\`, the test unmounted the firmware cpu/memory and temporary devices mounts in the private namespace, mounted a tmpfs root, cpu,memory and devices v1 hierarchies under normal subdirectories, and symlinked cpu/memory. It ran the full-data-copy containerd configuration at \`_docker/containerd-fulltest-15951/config.toml\`, **without** an explicit memory quota.
+
+~~~text
+=== PROZESSSTATUS ===
+ERGEBNIS: containerd läuft
+2026-12-12T08:59:58.743595180+01:00 level=info msg="containerd successfully booted in 0.038612s"
+=== WD-ORIGINALMOUNTS ===
+cgroup /sys/fs/cgroup cgroup rw,relatime,cpu,memory 0 0
+cgroup /run/docker-cgroups/devices cgroup rw,relatime,devices 0 0
+~~~
+
+This confirms **the corrected private cgroup mount layout by itself does not reproduce the managed containerd startup timeout**, and WD's mount layout survived this test. The next comparison is the app's ~33% memory cgroup and Docker's managed launch/socket paths. No successful container run yet.
+
 ## 9. Remaining tasks — not yet performed
 
 1. Reproduce the managed containerd startup on a **copy** of the existing metadata with separate root/state/socket, while keeping the managed containerd configuration matched. Compare it to a clean root under the **same configuration**. Do not modify original metadata.
