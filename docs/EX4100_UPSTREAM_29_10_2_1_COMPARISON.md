@@ -81,3 +81,18 @@ The owner performed a **read-only** check of the actual EX4100 firmware tools.
 **Assessment:** BusyBox syntax compatibility is **PASS**; host cgroup safety during setup/shutdown is **NOT YET ACCEPTABLE for an unmodified upstream install**. Recommend asking Paul to explicitly avoid host cgroup unmount/cleanup on the EX4100 (or other firmware with root combined system cgroup mount), including on app stop/reinstall, and to ensure the actual Docker child controller accounting and namespace cleanup. Until then **retain working fork Docker 29.10.2-4** and Portainer CE 2.45.5. Do not execute WD `cgroupfs-umount` or manually unmount `/sys/fs/cgroup` on the host.
 
 **Privacy:** This entry includes only generic system paths, command semantics, tool version and cgroup options. No network identifiers, credentials, device names, identifying IDs or private raw logs.
+
+## Migration read-only inventory (2026-12-12 12:12 CET)
+
+The current working fork installation was inspected without modifications:
+
+- Docker client and server both **29.10.2**.
+- The deployed standard `daemon.json` exists and has `containerd-snapshotter=true`, with **no** `storage-driver` override; the separate EX4100-specific `daemon.ex4100.json` specifies `storage-driver=native`. Upstream should be able to use the standard file, but *no upstream install has been executed*.
+- Portainer CE **2.45.5** is **running**, restart `unless-stopped`, named volume `portainer_data` at `/data`, Docker socket bind, and HTTPS published on loopback only (`127.0.0.1:19443 -> container 9443`). Its current container must be preserved through any upgrade.
+- Docker storage summary: **6 images** / **2 containers** (one running, one stopped) / **1 local volume**, no build cache. Reported image size approximately **1.201 GB**, container usage **296.6 MB**, volume **787.8 kB** (Docker's logical accounting, not necessarily physical reclaimable disk).
+- A private **pre-Portainer-2.45.5** volume backup exists, **13.0 KiB**, from 11:18 CET. It is **not a current post-upgrade backup**. Make a separate fresh backup once a safe method is agreed; avoid publishing backup names or raw contents.
+- Storage mounted at `/mnt/HD/HD_a2` has ample capacity.
+- Host original cgroup mount is unchanged at `/sys/fs/cgroup` (`cpu,memory`); there is **no** remaining mount under `/run/docker-cgroups/`.
+- **Risk gate unchanged:** upstream `docker_cleanup` still calls firmware `cgroupfs-umount` from the host namespace. No replacement installation should take place until the shutdown/setup mount safety question is resolved and a verified rollback APKG is locally available.
+
+No host IP, hostname, private backup filename, SSH account, full container ID or internal network details are recorded here.
