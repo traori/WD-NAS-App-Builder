@@ -81,3 +81,20 @@ grep cgroup /proc/self/mounts
 ```
 
 The `unshare` invocation creates a short-lived mount namespace; `--propagation private` changes propagation **within that private namespace only**. No cgroup unmount, tmpfs mount, Docker daemon or persistent data change is performed.
+
+## Namespace test — 2026-12-12 09:11:19 CET
+
+The owner verified `busybox unshare -m --propagation private /bin/sh -c ...` returns **exit 0** with isolated namespace `mnt:[4026532257]`; the host remains `mnt:[4026531840]` and its cgroup mounts are unchanged. This validates private namespace creation but not daemon lifecycle or container networking.
+
+The initial `busybox nsenter -t 1 -m /bin/sh -c ...` returned **`nsenter: invalid option -- 'c'` (exit 1)**. BusyBox 1.30.1 accepts an optional FILE immediately after `-m`, so the executable can be parsed as that FILE. The integration prototype has been changed to `nsenter -t PID -m -- COMMAND ...`. This syntax must be verified on the device before runtime activation.
+
+### Next read-only test
+
+```sh
+echo "=== NSENTER OPTIONS SEPARATOR ==="
+busybox nsenter -t 1 -m -- /bin/sh -c 'echo "nsenter entered:"; readlink /proc/self/ns/mnt; grep cgroup /proc/self/mounts'
+echo "NSENTER Exit-Code: $?"
+echo "=== HOST ==="
+readlink /proc/self/ns/mnt
+grep cgroup /proc/self/mounts
+```
