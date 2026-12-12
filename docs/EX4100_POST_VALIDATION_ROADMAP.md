@@ -252,3 +252,15 @@ Upstream references: [Docker with iptables](https://docs.docker.com/engine/netwo
 Read-only EX4100 diagnostics: `/sys/module/veth` absent; kernel config not accessible; `docker0` exists but reports NO-CARRIER and DOWN with no bridge containers; default bridge IPv4 host binding is `0.0.0.0`, ICC and masquerading enabled, IPv6 disabled; DOCKER-USER has no custom rules. Bridge interface reports `nf_call_iptables=0` while the global sysctl previously returned `1`. None of these observations alone establish whether veth creation is possible or whether exposed ports are properly isolated. The RAW table is still absent and Docker sets `DOCKER_INSECURE_NO_IPTABLES_RAW`. Do not enable Portainer or assume bridge security.
 
 Next functional test: run existing cached ARMv7 hello-world with `--pull=never --network bridge --rm`, no published ports. This is a short-lived network attachment test, not an isolation/security certification.
+
+## Stage 5c — dual-LAN bond topology verified (2026-12-12 10:38 CET)
+
+The EX4100 has two physical 1-Gbps Ethernet ports, both assigned to `bond0` in **fault-tolerance (active-backup)** mode (bonding driver v3.7.1, MII poll 500 ms). Read-only NAS diagnostics confirmed:
+
+- `egiga0`: **ACTIVE**, link **UP**, **1000 Mbps full duplex**, master `bond0`, one historical link failure.
+- `egiga1`: **BACKUP**, link **DOWN/NO-CARRIER**, still a member of `bond0`. It must **not** be treated as an unassigned Docker interface.
+- `bond0`: link UP, `192.168.178.92/24`, default gateway `192.168.178.1`; `egiga0` active slave.
+- `docker0`: `172.17.0.1/16`, `NO-CARRIER`, `linkdown` route because no bridge container is currently attached.
+- IPv4 route: `172.17.0.0/16 dev docker0`; default `via 192.168.178.1 dev bond0`.
+
+**Consequence:** retain the WD OS5 `bond0` configuration throughout Docker testing; avoid changing, enslaving, or reassigning `egiga0` or `egiga1`. The bond provides failover, not aggregate 2-Gbps throughput. The still-pending Docker bridge container test should neither modify bond membership nor expose ports.
