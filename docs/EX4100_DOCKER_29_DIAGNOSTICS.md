@@ -1,7 +1,7 @@
 # WD My Cloud EX4100 (OS5): Docker 29.10.x diagnosis
 
-**Updated:** 2026-12-12 08:53 Europe/Berlin  
-**Status:** UNRESOLVED — Docker container execution is **not yet working**.  
+**Updated:** 2026-12-12 09:05 Europe/Berlin  
+**Status:** PROOF OF CONCEPT SUCCESS — ARMv7 hello-world executed with exit code 0 on Docker 29.10.2. Production startup, reboot and network safety remain unverified.  
 **Related:** [Fork issue #2](https://github.com/traori/WD-NAS-App-Builder/issues/2) · [Upstream issue #113](https://github.com/paul-norman/WD-NAS-App-Builder/issues/113) · [Experimental PR #1](https://github.com/traori/WD-NAS-App-Builder/pull/1)
 
 > Real tests on a WD My Cloud EX4100, executed by the NAS owner using SSH, with ChatGPT assistance in generating commands and interpreting logs. This document distinguishes tested results from hypotheses. **Do not treat the experiments as a production-ready solution.**
@@ -24,7 +24,7 @@
 | Dockerd log | /mnt/HD/HD_a2/Nas_Prog/_docker/docker.log |
 | Managed containerd config | /var/run/docker/containerd/containerd.toml |
 
-No successful container start has been demonstrated. No full uninstall or database removal was reported.
+ARMv7 hello-world successfully ran at 09:05. No full uninstall or database removal was reported.
 
 ## 2. Firmware cgroup layout
 
@@ -299,15 +299,56 @@ cgroup /run/docker-cgroups/devices cgroup rw,relatime,devices 0 0
 
 **Earlier containerd timeout is intermittent or environment-dependent; its exact cause is still unknown.** Successful retry does not prove it cannot recur. **Next:** Explicit native snapshotter setting; repeat official daemon start inside private mount namespace; check \`docker info\`; then test a local ARMv7 hello-world image with \`--network none\` and no automatic pull if available. A successful daemon/API start is not yet a successful container execution.
 
+
+## 8g. First SUCCESSFUL Docker container (09:05, December 12, 2026)
+
+**Confirmed: Docker Engine 29.10.2 runs ARMv7 containers on the EX4100 in a private mount namespace.** The NAS owner backed up and updated \`/mnt/HD/HD_a2/Nas_Prog/docker/daemon.json\` to explicitly include \`"storage-driver": "native"\`, retaining \`"features": {"containerd-snapshotter": true}\`, userland-proxy=false, and json-file log rotation.
+
+The test used \`busybox unshare -m\`, \`mount --make-rprivate /\`, unmounted WD's /sys/fs/cgroup and /run/docker-cgroups/devices **inside the private namespace only**, and remounted tmpfs at /sys/fs/cgroup plus standard combined cpu,memory and devices v1 controllers with cpu/memory symlinks. The unmodified official Docker app daemon.sh started the daemon in this prepared environment. Docker reported:
+
+~~~text
+Server Version: 29.10.2
+Storage Driver: native
+Cgroup Driver: cgroupfs
+Cgroup Version: 1
+IMAGE                ID             DISK USAGE   CONTENT SIZE
+hello-world:latest   8c1bdbe92e92       22.4kB         10.2kB
+~~~
+
+**Actual command:**
+
+~~~sh
+docker run --rm --pull=never --network none --platform linux/arm/v7 hello-world
+~~~
+
+**Output:**
+
+~~~text
+Hello from Docker!
+This message shows that your installation appears to be working correctly.
+=== HELLO-WORLD EXIT-CODE: 0 ===
+~~~
+
+The hello-world *standard output* mentions pulling the image, but this test had \`--pull=never\` and the image was already present; no download was needed.
+
+The Docker daemon log confirmed \`storage-driver=native\`, containerd shim startup and task deletion, and API readiness. The test stopped the official daemon with \`daemon.sh stop\`. The external WD host mounts remained:
+
+~~~text
+cgroup /sys/fs/cgroup cgroup rw,relatime,cpu,memory 0 0
+cgroup /run/docker-cgroups/devices cgroup rw,relatime,devices 0 0
+~~~
+
+**Unresolved before production:** reproducible boot/restart/shutdown using a persistent private mount namespace, Docker cgroup lifecycle, safe cleanup, and bridge/network security. The \`DOCKER_INSECURE_NO_IPTABLES_RAW\` warning means Docker's normal direct-access filtering is disabled; \`--network none\` does not test bridge networking. Managed containerd previously timed out once, then worked in later trials: startup reliability needs more testing. The mount namespace isolates the view of mounts but does **not** isolate the shared underlying kernel cgroups or host networking. Do not mount/unmount the system's live cgroup path outside a private namespace.
+
 ## 9. Remaining tasks — not yet performed
 
 1. Reproduce the managed containerd startup on a **copy** of the existing metadata with separate root/state/socket, while keeping the managed containerd configuration matched. Compare it to a clean root under the **same configuration**. Do not modify original metadata.
 2. Identify whether metadata locks, state, plugin setup, mount effects or timeout cause the startup stall. Do not infer corruption solely from a timeout.
-3. Once daemon remains alive, use an already downloaded local ARMv7 hello-world image with --network none to verify runc/cgroup path resolution.
+3. **DONE:** Docker 29.10.2 ran ARMv7 hello-world with --network none and exit code 0; production lifecycle validation is still open.
 4. For packaging, consider an ARM-specific **opt-in** private mount namespace lifecycle for dockerd + child runtimes, preserving the original WD system mounts and ensuring cleanup.
-5. Confirm the effective snapshotter is native. The upstream 29.10.2 package did not explicitly set it in daemon.json.
+5. **DONE in the test:** Explicit native storage-driver configured and verified; make this persistent for the app.
 6. Verify container networking security before production use: no iptable_raw on EX4100 means Docker's direct-access filtering is disabled; unpublished container ports may be reachable.
-7. Test restart/reboot behavior and Portainer only **after** hello-world works.
+7. Test restart/reboot behavior, safe cleanup and Portainer now that hello-world works.
 
 ## 10. Outcome checklist
 
@@ -319,8 +360,8 @@ cgroup /run/docker-cgroups/devices cgroup rw,relatime,devices 0 0
 - [x] Dockerd spawns managed containerd 2.4.3.
 - [x] Independent containerd 2.4.3 starts against clean data (0.639s).
 - [ ] Docker-managed containerd starts reliably against Docker's real settings/data.
-- [ ] Docker daemon stays up and reports effective native snapshotter.
-- [ ] hello-world container runs.
+- [x] Docker daemon starts in namespace and reports native snapshotter.
+- [x] ARMv7 hello-world container runs with exit code 0 (--pull=never --network none).
 - [ ] Network isolation verified, including no iptable_raw.
 - [ ] Boot/restart persistence and safe cleanup proven.
 - [ ] Fully tested, production-suitable EX4100 package available.
