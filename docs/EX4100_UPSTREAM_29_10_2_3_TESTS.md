@@ -64,12 +64,33 @@ Pauls Nginx App **1.30.9** was installed through the WD app store. Read-only SSH
 
 **Conclusion:** Nginx installs and starts alongside existing Docker/Portainer without a visible port conflict; HTTPS listener and syntax test pass. **Not yet proven:** Portainer proxy/site integration, certificate trust, hostname DNS resolution, browser access, and direct-container-network isolation. The missing dedicated site file is not proof of an Nginx bug; website configuration may be pending. Per upstream README, management is via WD dashboard Apps → Nginx → Configuration and the app is intended for LAN use only; do not forward port 443 externally.
 
+## Test 4.2 – local-only TLS and Nginx Portainer integration: PASS (13:52 CET)
+
+Setup: Pi-hole local DNS at `192.168.178.32` resolves `nas.home.arpa`, `portainer.nas.home.arpa`, `syncthing.nas.home.arpa`, and `apps.nas.home.arpa` to the EX4100 (`192.168.178.92`). mkcert v1.4.4 issued `nas.home.arpa` and `*.nas.home.arpa` certificate, valid until 2029-03-12. Its root CA is trusted on the Windows machine, but Windows Schannel curl returned `CRYPT_E_NO_REVOCATION_CHECK`; `curl --ssl-no-revoke` returned HTTP 200, confirming trust subject to skipped revocation check. Firefox trust is not yet validated.
+
+**Upstream Nginx 1.30.9 behavior / small configuration gaps:**
+- Supplying a custom PEM certificate through the management interface saved a valid certificate; fields clear after successful submission by design.
+- `_nginx/apps.json` was initially absent. In upstream `manage/api.php`, the `own_certificate` action saves certificate/key and reloads but does **not** set the site domain, whereas ACME issuance does. Consequently `sites_generate()` had only emitted `00-app-start.conf`, serving the same start page for all hosts.
+- Created a local `apps.json` from upstream `sites_load()`, setting `domain=nas.home.arpa`. `sites.php generate` detected 3 apps and emitted `00-app-start.conf`, `60-app-gui.conf`, `60-app-portainer.conf`, `60-app-syncthing.conf`.
+- Nginx `-t` then failed with `could not build server_names_hash, you should increase server_names_hash_bucket_size: 32`. Added local persistent `_nginx/http.d/server-names.conf` with `server_names_hash_bucket_size 64;`, after which Nginx config test and official reload succeeded.
+- Initially Portainer proxy answered **HTTP 502**, because the original Docker app's `nginx.json` declares `http://127.0.0.1:9000`, while the existing test Portainer was published at `127.0.0.1:19443->9443` (HTTPS). Direct HTTP to 9000 refused; HTTPS to 19443 returned 200.
+
+**Portainer realignment, 2026-12-12 13:52:46 CET:**
+- Original container `portainer` stopped and renamed `portainer-backup-9000` (left on disk as recovery option).
+- New container from the local image `portainer/portainer-ce:2.45.5`, with previous data/socket mounts inherited using `--volumes-from portainer-backup-9000`, `--restart unless-stopped`, `--http-enabled`, and loopback-only published port `-p 127.0.0.1:9000:9000`.
+- Container running; direct `http://127.0.0.1:9000/` checked **OK**; Nginx proxied `https://portainer.nas.home.arpa/` returned **HTTP 200**.
+- Original Portainer backup remains stopped. Older `portainer-before-2455` also remains untouched.
+- No changes to upstream Nginx or Docker app code.
+
+**Remaining verification:** Open Portainer in a browser to confirm login, API/WebSocket behavior and historical data; assess security from the lack of ARM `iptable_raw` (loopback bind is not proof of isolation against direct container-IP access). Do not remove backup container yet. No WAN port forwarding. The upstream Nginx own-certificate/domain UX and 32-byte bucket issue are candidates to report to Paul, without presenting the latter as a universal bug for all hostnames.
+
 ## Remaining checks
 
 1. **DONE:** HTTP port published and verified with HTTP 200 on NAS loopback.
 2. **DONE:** Official Docker stop/start; host cgroup mount retained; Portainer auto-start after daemon restart.
 3. **DONE:** Full NAS reboot, unattended Docker app startup, and Portainer auto-start.
-4. **DONE:** Nginx 1.30.9 installed, running on 443, config syntax valid, existing WD and Portainer ports unaffected.
-5. **OPEN:** Nginx Portainer reverse proxy, DNS and TLS configuration, and LAN-facing access checks.
-6. **OPEN:** Network isolation/ARM iptable_raw caveat.
-7. **OPEN:** Report sanitized upstream validation results to Paul after review.
+4. **DONE:** Nginx 1.30.9 installed, running on 443; custom LAN TLS and virtual hosts provisioned.
+5. **DONE:** Portainer HTTP endpoint on 127.0.0.1:9000 responds and Nginx HTTPS reverse proxy returns 200.
+6. **OPEN:** Browser login/session, Firefox certificate trust, persistent Portainer data and reverse proxy behavior.
+7. **OPEN:** ARM iptable_raw / unpublished-port network isolation.
+8. **OPEN:** Report sanitized upstream validation results and targeted Nginx observations to Paul after review.
