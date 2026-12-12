@@ -41,3 +41,24 @@ Investigate why Alpine 3.17 `linux/arm/v7` works but Alpine 3.18 and 3.19 fail w
 - Prefer read-only checks and `--network none` for binary tests; no port publishing until necessary.
 - Stage one diagnostic step at a time; user provides SSH logs through their Windows SSH tool.
 - Distinguish confirmed EX4100 behavior from hypotheses and third-party QNAP observations.
+
+## Hardware ELF findings — 2026-12-12 (tests 01–04)
+
+Read-only diagnostics on WD EX4100, Linux 4.14.22-armada-18.09.3, `armv7l`, `getconf PAGESIZE=32768`. Docker image save emits OCI-style blobs and a `manifest.json`; layer path for 3.17 was `blobs/sha256/845348bd1dac290491d16e4c9229b11ac46e1df9e4a500110bee98a2f9888a29`.
+
+Extracted ELF32 PT_LOAD segment headers directly from already cached official `linux/arm/v7` images using read-only Python/tar parsing of `docker image save` (no containers launched, pulls, files written on the NAS, or configuration changes):
+
+| Image | File | PT_LOAD 1: offset / vaddr / align | PT_LOAD 2: offset / vaddr / align | 32-KiB congruence |
+| --- | --- | --- | --- | --- |
+| alpine:3.17 | bin/busybox | 0x0 / 0x0 / 0x10000 | 0xae268 / 0xbe268 / 0x10000 | both true |
+| alpine:3.17 | lib/ld-musl-armhf.so.1 | 0x0 / 0x0 / 0x10000 | 0x7fd6c / 0x8fd6c / 0x10000 | both true |
+| alpine:3.18 | bin/busybox | 0x0 / 0x0 / 0x1000 | 0xa8250 / 0xa8250 / 0x1000 | both true |
+| alpine:3.18 | lib/ld-musl-armhf.so.1 | 0x0 / 0x0 / 0x1000 | 0x7bd74 / 0x7cd74 / 0x1000 | second **false** |
+| alpine:3.22 | bin/busybox | 0x0 / 0x0 / 0x1000 | 0xac260 / 0xac260 / 0x1000 | both true |
+| alpine:3.22 | lib/ld-musl-armhf.so.1 | 0x0 / 0x0 / 0x1000 | 0x80d70 / 0x81d70 / 0x1000 | second **false** |
+
+32-KiB congruence criterion: `p_offset % 32768 == p_vaddr % 32768`. The loader's second PT_LOAD segment in Alpine 3.18 and 3.22 fails this criterion; the second PT_LOAD in 3.17 passes. This establishes an ELF-layout incompatibility, and is consistent with the previously observed exit 139 for Alpine 3.18 and the upstream issue. It does **not** by itself prove the precise crash location; Alpine 3.22 execution has not yet been tested in this track.
+
+Image inventory: local `alpine:3.17`, `alpine:3.18`, `alpine:3.22` are available; `alpine:3.19` is absent. Host has Python 3 but no readelf, objdump, or file. No binaries rebuilt.
+
+Next step: inspect ELF `PT_INTERP` and dynamic/static characteristics read-only and obtain a reproducible 3.19 comparison off-NAS. Do not modify the official Docker app.
