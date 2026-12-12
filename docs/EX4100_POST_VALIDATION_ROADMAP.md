@@ -217,3 +217,32 @@ The owner stopped and removed the exact test container `ex4100-lifecycle-test` a
 The final state was **zero containers**, only existing `hello-world:latest` image (`8c1bdbe92e92`), Docker `29.10.2` / `native` still running, overall SSH exit code **0**.
 
 **Stage 4: COMPLETE / PASS, cleanup confirmed.** Next stage is a read-only Docker networking and packet-filter capabilities audit; keep Portainer auto-start disabled and avoid starting networked containers before reviewing findings.
+
+## Stage 5 — read-only IPv4 networking and iptables audit (2026-12-12 10:32:46 CET)
+
+The owner provided these results from real EX4100 hardware, with **no container using the bridge**:
+
+```text
+Docker networks: bridge, host, none
+Default bridge: 172.17.0.0/16 gateway 172.17.0.1
+bond0: UP 192.168.178.92/24
+docker0: DOWN 172.17.0.1/16
+IPv4 ip_forward=1; bridge-nf-call-iptables=1
+iptables v1.8.7 (legacy)
+Filter policy: INPUT ACCEPT, FORWARD DROP, OUTPUT ACCEPT
+DOCKER, DOCKER-BRIDGE, DOCKER-CT, DOCKER-FORWARD, DOCKER-INTERNAL, DOCKER-USER present
+Filter includes FORWARD -> DOCKER-USER -> DOCKER-FORWARD and Docker bridge-specific rules
+IPv4 NAT includes DOCKER PREROUTING/OUTPUT and MASQUERADE for 172.17.0.0/16
+iptable_raw absent; iptables -t raw -S reports table does not exist
+ip_tables, iptable_filter, iptable_nat, br_netfilter, bridge, nf_conntrack: loaded
+veth absent from /proc/modules — may be built-in or not available; investigate before bridge testing
+Docker log: ip6tables nat table absent, warning at every boot
+DOCKER_INSECURE_NO_IPTABLES_RAW warning at every boot
+SSH exit code: 0
+```
+
+**Interpretation:** Docker created its default IPv4 bridge network and firewall/NAT chains. `docker0 DOWN` without any attached bridge endpoints is not independently a failure. The **absence of the RAW table is confirmed**. Docker's standard pre-routing direct-access filter is not active. The presence of `FORWARD DROP` does **not** by itself guarantee that container IPs or unpublished ports are inaccessible through routing. **No network container/port reachability test has yet been performed.** Likewise, missing `veth` from `/proc/modules` alone does not distinguish an absent driver from a statically compiled driver.
+
+Upstream references: [Docker with iptables](https://docs.docker.com/engine/network/firewall-iptables/), [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/).
+
+**Next:** inspect `/sys/module/veth`, kernel config if available, `/proc/net/dev`, IPv6 settings, default bridge options and `DOCKER-USER` counters in **read-only** mode. Before introducing a bridged container or changing packet filtering, define explicit LAN scope and rollback procedure; keep Portainer disabled.
