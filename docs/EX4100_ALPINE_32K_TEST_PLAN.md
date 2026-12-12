@@ -101,3 +101,18 @@ Read-only comparison of official Alpine 3.17 and 3.25 ARMv7 OCI image layers usi
 | 3.25 | /lib/ld-musl-armhf.so.1 | DYN | 40 | none | yes | none |
 
 Both BusyBox versions use the same interpreter path and needed library name. This is consistent with (but does not independently prove) the loader ELF layout being the principal difference. Next diagnostic should execute the dynamic loader **directly** in a disposable, offline, read-only 3.25 container, and contrast with a known-working 3.17 invocation, without modifying installed Docker/Portainer/Nginx.
+
+## Direct musl loader test — test 10, 2026-12-12 14:31 local
+
+On unchanged official Docker 29.10.2-3, EX4100 (ARMv7 Linux 4.14.22, 32-KiB pages), isolated one-shot containers with `--rm --network none --read-only` and no mounts or ports:
+
+```sh
+docker run --rm --network none --read-only --entrypoint /lib/ld-musl-armhf.so.1 alpine:3.17 --help
+# prints: musl libc (armhf); Version 1.2.3; Dynamic Program Loader; Usage: ...
+# exit code 1 (help/usage printed; loader successfully executed)
+
+docker run --rm --network none --read-only --entrypoint /lib/ld-musl-armhf.so.1 alpine:3.25 --help
+# no output; exit code 139 (SIGSEGV)
+```
+
+This reproduces the failure directly with the Alpine 3.25 musl dynamic loader, without running BusyBox. The 3.17 loader reaches its usage output. Combined with tests 07–09 it strongly implicates the incompatible 4-KiB ELF PT_LOAD mapping in Alpine 3.25; exact fault address/point is still unproven. No NAS software, installed containers, volumes or network configuration modified. Suggested action: report evidence to Alpine/musl upstream and notify Paul; no need to change his Docker packaging. Any further tests should be narrowly scoped and read-only or disposable.
