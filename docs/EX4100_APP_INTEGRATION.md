@@ -142,3 +142,13 @@ A second short-lived, mount-only namespace test confirmed:
 The prototype's keeper comparison accepts the observed `/bin/busybox sleep <duration>` command-line form. Source code now exports `EX4100_PRIVATE_NS=1` for operations entered with `nsenter`, and `daemon.sh` uses that flag to restrict Docker daemon and managed containerd PID selection to its own mount namespace; an unverified containerd command line is skipped instead of being killed. **These source modifications have not yet been executed as a combined Docker lifecycle test on the NAS.**
 
 Still to do: validate shell syntax/mocked PID selection, ensure daemon stop and cleanup account for shims/containers, prevent keeper PID reuse robustly, wire WD start/stop/management paths, and verify reboot behavior. No production package is ready.
+
+## Offline WD App package workflow
+
+The EX4100 is on an isolated LAN without internet access. **Do not try to download GitHub source files or Docker images from the NAS.** Instead build on GitHub Actions, download the completed WD OS5 `.bin` on an internet-connected PC, and transfer/install over the LAN using the WD OS5 manual app installation interface.
+
+The existing `.github/workflows/build-test-release.yml` supports a Docker preview for pull requests and manual `workflow_dispatch` builds. In preview build mode, the `docker-WDMyCloudEX4100-bin` GitHub Actions artifact contains the EX4100 package at `dist/docker/docker_*_WDMyCloudEX4100.bin`. It is an artifact ZIP: **extract the actual `.bin` before using the WD app installer**. The workflow retains it for seven days.
+
+Workflow via browser: GitHub repository -> Actions -> `build-test-release` -> Run workflow -> branch `fix/ex4100-cgroup-v1` -> Apps `docker` -> Run workflow -> successful build -> Artifacts `docker-WDMyCloudEX4100-bin`. This is a package delivery path, not evidence that the current namespace prototype is production-ready.
+
+**Safety gates:** The source has not yet wired the EX4100 runtime into WD start/stop and management paths; its lifecycle implementation also still requires tests. **Do not install this experimental package over working 29.10.2 yet.** Before future upgrade, back up the installed `daemon.json` (which already has `storage-driver: native`), retain `_docker` including volumes and metadata, and keep the `skip_portainer` commissioning marker so that network-facing Portainer is not auto-created. An offline NAS also needs container images preloaded via `docker save` on an internet-connected compatible machine plus `docker load` on the NAS when Docker runs; the WD app `.bin` does not automatically include arbitrary Docker images.
