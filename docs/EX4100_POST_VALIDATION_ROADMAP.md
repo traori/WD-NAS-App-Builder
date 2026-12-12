@@ -1,0 +1,53 @@
+# EX4100 Docker 29.10.2-4 — staged feature re-enablement
+
+**Baseline:** GitHub Actions build [48952654808](https://github.com/traori/WD-NAS-App-Builder/actions/runs/48952654808), commit `ebd6918d850c4fa9a8f5e96aae8c5c048dc793f6`. The app was installed and validated on real EX4100 hardware on 2026-12-12, including a full reboot and offline ARMv7 hello-world after reboot. See [hardware validation](EX4100_DOCKER_29_10_2_HARDWARE_VALIDATION.md).
+
+**Rule:** Keep this exact installed build as a rollback/reference point. Make only one functional change per subsequent build; inspect on the NAS before testing mutations; preserve `_docker` and existing volumes. Do not remove the WD host cgroup mount. No NAS internet connectivity is required.
+
+| Stage | Function | Current behavior | Acceptance criteria |
+|---|---|---|---|
+| 1 | WD Docker dashboard/status/memory | Dashboard code exists; uses `ex4100-runtime.sh enter` for cgroup memory, but was not validated on hardware | Admin page loads with correct engine/state; quota/usage match namespace cgroup files; no periodic errors while stopped |
+| 2 | Memory configuration | Dashboard can write `_docker/memory_limit` and call `ex4100-runtime.sh memory` | Read, modify only with explicit consent and safe values, verify effective memory limit and recovery |
+| 3 | Dashboard restart | The API calls WD `stop.sh` / `start.sh` | Repeatable restart, no duplicate keeper/daemon, host cgroups unchanged |
+| 4 | Active-container shutdown and restart policies | Earlier stop test had **zero** running containers | Controlled shutdown and restart with a small, isolated local image; verify shim/containerd cleanup and persistence |
+| 5 | Bridge/network isolation | `DOCKER_INSECURE_NO_IPTABLES_RAW=1`; untested | Audit packet/filter behavior and exposure first; do not assume unpublished ports are private |
+| 6 | Portainer auto-start | EX4100 `start.sh` intentionally exits before original Portainer block | Only after networking/security checks, local ARM image availability, authenticated admin setup, explicit opt-in; do not automatically publish ports |
+
+### First inspection — read-only, no BIN rebuild
+
+Run as root using the existing local NAS SSH tool:
+
+```sh
+echo "=== DOCKER ENGINE ==="
+docker info --format 'Version={{.ServerVersion}} Driver={{.Driver}} CgroupDriver={{.CgroupDriver}} CgroupVersion={{.CgroupVersion}}'
+echo "=== CURRENT CONTAINERS ==="
+docker ps -a --format '{{.Names}} | {{.Image}} | {{.Status}} | {{.Ports}}'
+echo "=== LOCALLY AVAILABLE IMAGES ==="
+docker image ls
+echo "=== PORTAINER OPT-OUT ==="
+ls -l /mnt/HD/HD_a2/Nas_Prog/_docker/skip_portainer 2>&1
+echo "=== SAVED MEMORY SETTING ==="
+cat /mnt/HD/HD_a2/Nas_Prog/_docker/memory_limit 2>/dev/null || echo "No custom setting (default is used)"
+echo "=== MEMORY INSIDE PRIVATE NAMESPACE ==="
+/bin/sh /mnt/HD/HD_a2/Nas_Prog/docker/ex4100-runtime.sh enter /bin/sh -c '
+for name in memory.limit_in_bytes memory.usage_in_bytes memory.stat; do
+  echo "FILE $name"
+  if [ "$name" = memory.stat ]; then
+    grep -E "^(total_inactive_file|inactive_file) " /sys/fs/cgroup/memory/docker/$name
+  else
+    cat "/sys/fs/cgroup/memory/docker/$name"
+  fi
+done'
+echo "=== LATEST CONTROLLER ERRORS ==="
+grep 'ex4100-runtime ERROR' /tmp/debug_apkg 2>/dev/null | tail -n 8
+echo "=== END ==="
+```
+
+This first step is **read-only**, except that it queries the running Docker engine. Do not set limits, stop Docker, install containers, enable Portainer, or restart the NAS in this step.
+
+### Safety notes
+
+- The containerd snapshotter `native` is a deliberate compatibility setting. Switching to overlayfs is **not** a staged re-enable option on this kernel without a separately verified matching kernel module.
+- Missing `iptable_raw` is a kernel capability gap, not simply a software toggle. Networking must be assessed before exposing a service.
+- The `hello-world` image is available offline; the static image text about pulling is not evidence that the NAS downloaded it.
+- A WD OS5 `.bin` build and Actions tests cannot substitute for real EX4100 checks. Capture actual test outputs and update this roadmap after each stage.
