@@ -427,3 +427,13 @@ Readiness checks: first NAS-local HTTPS probe gave HTTP 000 during startup, seco
 **Next checks:** verify that Portainer login and the local Docker 29.10.2 environment still work through the existing Windows SSH tunnel, inspect any 2.45.5 migration/startup errors if necessary, and decide a durable restart strategy that does not publish unrestricted LAN ports. Do not remove the backup, old container/image, or `skip_portainer` until migration and persistence/restart tests pass. Portainer database upgrades may require restore of the pre-upgrade backup before rollback to 2.45.2.
 
 Privacy: exclude LAN addresses, account identities, private setup tokens and full container IDs.
+
+## Stage 6h — Portainer 2.45.5 restart policy + service restart PASS (2026-12-12 11:22 CET)
+
+On the EX4100, the owner verified the active `portainer` container uses image `portainer/portainer-ce:2.45.5`, HTTPS is published **only** on `127.0.0.1:19443`, and the local named volume `portainer_data` is present. The Docker restart policy changed from `no` to **`unless-stopped`** via `docker update --restart unless-stopped portainer`.
+
+A deliberate `docker restart portainer` succeeded. HTTPS readiness returned **HTTP 000** on the first attempt during startup, then **HTTP 200** on the second attempt; Docker reports `portainer` **running**, restart policy `unless-stopped` and the loopback binding unchanged. The preserved `portainer-before-2455` container is stopped with exit code 2; no conclusion about that exit code has been established. The private root-readable-only pre-upgrade backup remains present (about 13 KiB). SSH script exit code **0**.
+
+**Verified:** Portainer application survives a manual container restart and restart-policy setting is persisted. **Not yet verified:** auto-recovery after Docker daemon restart or a complete NAS reboot. The WD EX4100 app's `start.sh` still deliberately exits after starting the Docker namespace and does not install or manage Portainer; the original `skip_portainer` marker remains, so the existing Portainer's recovery depends on the Docker restart manager rather than a new WD-app startup path.
+
+**Suggested next check:** safe full NAS reboot (or daemon restart first), followed by Docker 29.10.2 health, Portainer running status, `unless-stopped`, exact localhost HTTPS mapping, and local `curl` HTTP 200. Preserve the existing volume, backup, WD app and network configuration. Do not copy passwords, setup tokens, LAN addresses or full identifiers into GitHub.
