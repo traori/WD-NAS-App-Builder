@@ -25,6 +25,22 @@
 # Load all the useful variables
 . "$1/helpers.sh" "$0" "$1"
 
+# EX4100 firmware exposes a combined cgroup-v1 hierarchy at /sys/fs/cgroup.
+# Never invoke daemon.sh directly in the WD host namespace on this model.
+MODEL="$(cat /usr/local/modules/files/model 2>/dev/null)"
+if [ "$MODEL" = 'WDMyCloudEX4100' ]; then
+    log 'EX4100: starting Docker inside a private mount namespace'
+    if ! "${APP_PATH}/ex4100-runtime.sh" start; then
+        log 'EX4100 namespace startup failed; refusing host fallback'
+        exit 1
+    fi
+
+    # Offline commissioning: avoid auto-pulling Portainer or exposing published
+    # container ports on this firmware until network access is reviewed.
+    log 'EX4100: Portainer autostart disabled during commissioning'
+    exit 0
+fi
+
 log 'Running daemon setup'
 if ! "${APP_PATH}/daemon.sh" setup; then
     log 'Docker setup failed'
