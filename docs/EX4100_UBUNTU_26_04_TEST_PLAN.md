@@ -131,3 +131,9 @@ Corrected isolated read-only `dpkg-query` run on WD EX4100 confirmed:
 | libc6:armhf | 2.43-2ubuntu2.7 | — | — |
 
 All report `install ok installed` and architecture `armhf`. Container exit code **0**. Test 25's blank versions were a shell expansion issue, not missing package metadata. The known incompatible file `/usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302` belongs to `libacl1:armhf` 2.3.2-2. Consider a reproducible 32-KiB-compatible rebuild of this package, not unverified binary swapping from Ubuntu 22.04. Before any rebuild, verify the host's available linker/toolchain, package source availability and test a repaired library in an isolated container. No modifications to installed NAS services.
+
+## Test 27 — Ubuntu 26.04 armhf build-tool availability (2026-12-12 15:53 local)
+
+In isolated read-only `ubuntu:26.04` ARMv7 container on EX4100, `gcc`, `ld`, `make` and `dpkg-buildpackage` all reported **not installed**. `apt-cache=/usr/bin/apt-cache` and `apt-get=/usr/bin/apt-get` are present. Active binary apt sources: `http://ports.ubuntu.com/ubuntu-ports/`, suites `resolute`, `resolute-updates`, `resolute-backports`, `resolute-security`, components `main universe restricted multiverse`. Sources indicated `Types: deb` only; no `deb-src` entries observed.
+
+`dpkg -L libacl1` confirmed `/usr/lib/arm-linux-gnueabihf/libacl.so.1.1.2302`, symlink `libacl.so.1`, documentation. Container exit code 0. No compiler or build dependencies were installed and no existing services changed. Next check source package availability and select a reproducible, isolated build strategy; apt source retrieval would need enabling deb-src within a disposable build environment. Prior Test 22 shows this image's cp/mv/tar depend on currently invalid libacl, so installing toolchain packages on-device could fail during maintainer scripts and should not be attempted on the NAS without a carefully isolated plan.
