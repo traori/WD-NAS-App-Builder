@@ -189,9 +189,36 @@ load_app_module() {
     rm -f "${marker}"
 }
 
-# Prints the PID of the running Docker daemon (if any)
+# In the EX4100 runtime, only the private mount namespace can own these
+# processes. Do not select or signal unrelated WD/third-party processes.
+ex4100_same_namespace() {
+    [ "${EX4100_PRIVATE_NS:-0}" = 1 ] || return 1
+    [ -r "/proc/$1/ns/mnt" ] || return 1
+    [ "$(readlink "/proc/$1/ns/mnt" 2>/dev/null)" = "$(readlink /proc/self/ns/mnt)" ]
+}
+
+ex4100_process_name() {
+    ex4100_same_namespace "$1" || return 1
+    [ "$(cat "/proc/$1/comm" 2>/dev/null)" = "$2" ]
+}
+
+# Prints the PID of the running Docker daemon (if any).
 docker_pid() {
-    pid="$(cat ${DOCKER_PID_FILE} 2>/dev/null)"
+    pid="$(cat "${DOCKER_PID_FILE}" 2>/dev/null)"
+
+    if [ "${EX4100_PRIVATE_NS:-0}" = 1 ]; then
+        if [ -n "${pid}" ] && ex4100_process_name "${pid}" dockerd; then
+            echo "${pid}"
+            return 0
+        fi
+        for pid in $(pidof dockerd 2>/dev/null); do
+            if ex4100_process_name "${pid}" dockerd; then
+                echo "${pid}"
+                return 0
+            fi
+        done
+        return 0
+    fi
 
     if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
         echo "${pid}"
@@ -399,7 +426,16 @@ docker_stop() {
         fi
     fi
 
-    for pid in $(pidof containerd); do
+    for pid in $(pidof containerd 2>/dev/null); do
+        if [ "${EX4100_PRIVATE_NS:-0}" = 1 ]; then
+            ex4100_process_name "${pid}" containerd || continue
+            # Verify this is Docker's managed instance, not a separate service.
+            if ! tr '\\000' ' ' < "/proc/${pid}/cmdline" 2>/dev/null |
+                grep -q '/var/run/docker/containerd/'; then
+                log "Skipping unrelated containerd PID: ${pid}"
+                continue
+            fi
+        fi
         wait_for_exit "${pid}" 10 || kill -9 "${pid}" 2>/dev/null
     done
 }
