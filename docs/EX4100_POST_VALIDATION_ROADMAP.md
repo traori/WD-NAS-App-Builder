@@ -190,3 +190,22 @@ SSH exit code: 0
 **Result: PASS.** WD dashboard restarts Docker while an active offline test container exists, the old daemon shuts it down, the namespace is re-established, and **the same container is running again afterwards** via `unless-stopped`. `RestartCount=0` does not negate this: the Docker daemon was restarted, rather than the container having an internal unexpected process crash. The single transient `Docker namespace not active` message during the startup transition did not prevent successful recovery.
 
 **Next controlled test:** verify the same test container returns to `running` after a full NAS reboot, with restart policy retained; then remove the test container/image after confirming evidence and continue network-security planning. Do not treat Docker bridge networking as validated by a `--network none` test.
+
+## Stage 4 — full NAS reboot with `unless-stopped` container PASSED (2026-12-12 10:30 CET)
+
+The owner performed a normal WD OS5 reboot while `ex4100-lifecycle-test` remained configured with `--restart unless-stopped` and `--network none`. At 10:30:43–44 CET, NAS uptime was ~3 minutes. Actual SSH diagnostics:
+
+```text
+Docker: Version=29.10.2 Driver=native
+ex4100-lifecycle-test: Status=running Restart=unless-stopped RestartCount=0
+docker top: PID 8808 root /bin/busybox sleep 2147483647
+Host mount namespace: mnt:[4026531840]
+Keeper PID 7101: mnt:[4026532256]
+10:29:58 Docker cgroup memory limit: 704249856 (33%)
+10:30:09 Docker daemon started, PID 7729
+SSH exit code: 0
+```
+
+**Result: PASS — full NAS reboot restarts Docker and the persistent test container automatically.** This completes the baseline running-container lifecycle checks for this single no-network ARMv7 test image. It does **not** validate bridge networking or the shutdown of more complex applications with mounted volumes.
+
+**Next:** safely remove `ex4100-lifecycle-test` (which is still running) and, if no longer needed, its specially created `ex4100-busybox:lifecycle` image. Preserve unrelated containers/images and all `_docker` data. Then perform a network-security capability audit before considering Portainer.
