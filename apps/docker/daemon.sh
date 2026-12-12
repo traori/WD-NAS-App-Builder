@@ -430,7 +430,7 @@ docker_stop() {
         if [ "${EX4100_PRIVATE_NS:-0}" = 1 ]; then
             ex4100_process_name "${pid}" containerd || continue
             # Verify this is Docker's managed instance, not a separate service.
-            if ! tr '\\000' ' ' < "/proc/${pid}/cmdline" 2>/dev/null |
+            if ! tr '\000' ' ' < "/proc/${pid}/cmdline" 2>/dev/null |
                 grep -q '/var/run/docker/containerd/'; then
                 log "Skipping unrelated containerd PID: ${pid}"
                 continue
