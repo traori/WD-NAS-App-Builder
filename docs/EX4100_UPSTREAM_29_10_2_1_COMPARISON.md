@@ -65,3 +65,19 @@ The owner ran a read-only NAS inspection while the **existing fork build remaine
 **Next read-only check:** `busybox unshare --help` and the content of both WD cgroup mount/umount scripts (especially operations affecting `/sys/fs/cgroup`). No unshare command should be executed on the live host merely to probe support. Avoid modifying or unmounting any host cgroup and defer the upstream installation until cleanup safety and rollback are assessed.
 
 **Privacy:** No user-specific LAN addresses, hostnames, MACs, full container IDs or raw SSH logs.
+
+## EX4100 BusyBox and WD cgroup helper inspection (2026-12-12 11:59 CET)
+
+The owner performed a **read-only** check of the actual EX4100 firmware tools.
+
+**Confirmed:**
+- BusyBox **1.30.1** contains `unshare` supporting **`-m,--mount[=FILE]`** and **`--propagation slave|shared|private|unchanged`**. This eliminates the prior syntactic uncertainty about upstream `busybox unshare -m --propagation slave`; execution/lifecycle remains untested.
+- WD's `/usr/sbin/cgroupfs-mount` is a link to a firmware Bash script that skips mount setup if `/etc/fstab` configures cgroups; otherwise mounts tmpfs at `/sys/fs/cgroup` only if no mount there, then loops each enabled controller attempting separate hierarchy mounts. That logic does not account for the firmware's already shared `cpu,memory` hierarchy in a standard way.
+- WD's `/usr/sbin/cgroupfs-umount` is a firmware shell script that loops `/sys/fs/cgroup/*` unmounting directories then **unconditionally attempts `umount /sys/fs/cgroup`**. Executing this on the live WD host namespace can disturb WD's original combined `cpu,memory` mount if the unmount is permitted. Prior EBUSY behavior is not a permanent guarantee.
+- The observed host `/proc/mounts` still reports only `cgroup /sys/fs/cgroup cgroup rw,relatime,cpu,memory 0 0`. No test modified mounts.
+
+**Source-specific safety concern:** In the inspected upstream `daemon.sh`, `docker_cleanup()` invokes `/usr/sbin/cgroupfs-umount` if executable, while the upstream `stop.sh` calls `daemon.sh shutdown` from the WD app context. On the EX4100 this cleanup could run on the **host namespace** and reach the original WD system mount. Independently, upstream `docker_setup()` attempts `mount_cgroups()` on the host first, which also tries unmounting the existing system cgroup if needed. The namespace fallback mitigates when the first unmount **fails**, but does not by itself guarantee that the host mount is never touched.
+
+**Assessment:** BusyBox syntax compatibility is **PASS**; host cgroup safety during setup/shutdown is **NOT YET ACCEPTABLE for an unmodified upstream install**. Recommend asking Paul to explicitly avoid host cgroup unmount/cleanup on the EX4100 (or other firmware with root combined system cgroup mount), including on app stop/reinstall, and to ensure the actual Docker child controller accounting and namespace cleanup. Until then **retain working fork Docker 29.10.2-4** and Portainer CE 2.45.5. Do not execute WD `cgroupfs-umount` or manually unmount `/sys/fs/cgroup` on the host.
+
+**Privacy:** This entry includes only generic system paths, command semantics, tool version and cgroup options. No network identifiers, credentials, device names, identifying IDs or private raw logs.
