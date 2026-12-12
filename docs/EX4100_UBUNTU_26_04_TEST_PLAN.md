@@ -158,3 +158,7 @@ Manual workflow: `.github/workflows/ex4100-libacl-armv7-32k.yml` (added in commi
 - `cndrbrbr/calibre:latest`: registry returned `no such manifest: docker.io/cndrbrbr/calibre:latest`; other tags not examined (Test 30).
 
 Next step: use `docker manifest inspect --verbose` to check the single-image platform, without pulling or changing any existing images. If ARMv7, evaluate image age/base and 32-KiB ELF alignment via existing checker before attempting an isolated runtime launch. Do not modify working third-party images.
+
+## Test 31 — bestlibre Calibre-Web image architecture (2026-12-12 16:07 local)
+
+`docker manifest inspect --verbose bestlibre/armv7-calibre-web:latest` on WD EX4100 reports descriptor digest `sha256:81b46980990942feac529e7d7706e8ea0ea8b8167dfe17b198a5452d0ec8c7be`, OS `linux`, architecture `arm`, **no explicit variant**, config digest `sha256:0dccf4625e3e60a12835dfc23c488e8df36e7e112aa58610601ee61eb40327e3`. This indicates 32-bit ARM but does not yet independently verify ARMv7, nor 32-KiB loader compatibility. No image download or runtime execution yet. Next inspect locally pulled image and run existing read-only streaming ELF checker; avoid modifying previously working packages or installed services.
