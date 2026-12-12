@@ -51,3 +51,22 @@ This first step is **read-only**, except that it queries the running Docker engi
 - Missing `iptable_raw` is a kernel capability gap, not simply a software toggle. Networking must be assessed before exposing a service.
 - The `hello-world` image is available offline; the static image text about pulling is not evidence that the NAS downloaded it.
 - A WD OS5 `.bin` build and Actions tests cannot substitute for real EX4100 checks. Capture actual test outputs and update this roadmap after each stage.
+
+## Stage 1 — private cgroup memory read verified (2026-12-12 10:14 CET)
+
+The owner ran the read-only inspection on the installed Docker 29.10.2-4 package:
+
+```text
+Version=29.10.2 Driver=native CgroupDriver=cgroupfs CgroupVersion=1
+Containers: none
+Images: hello-world:latest (8c1bdbe92e92)
+skip_portainer: present
+memory_limit setting: 33
+Private namespace memory.limit_in_bytes: 704249856
+Private namespace memory.usage_in_bytes: 178094080
+Private namespace total_inactive_file: 133070848
+Namespace read exit code: 0
+Latest controller errors: none
+```
+
+Approximate memory usage excluding inactive file cache: **45,023,232 bytes (~42.9 MiB)**; limit **~671.6 MiB**. This confirms namespace access and expected cgroup values. It **does not yet validate the WD OS5 dashboard rendering or its API's memory parsing**. Next check the management page's displayed percentage, limit, usage and status without changing settings. Keep the 33% limit unchanged until that UI check is done.
