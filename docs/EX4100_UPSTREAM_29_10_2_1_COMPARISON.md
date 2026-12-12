@@ -50,3 +50,18 @@ Paul has announced upstream **Docker 29.10.2-1**. The upstream `daemon.sh` now t
 ## Interim decision
 
 **Keep the already functioning 29.10.2-4 fork installed.** Source comparison is positive, but no upstream binary or kernel behavior has been validated yet. No changes to the NAS or to the original developer's Nginx/Portainer general dashboard logic are part of this comparison.
+
+## EX4100 read-only preflight results (2026-12-12 11:57 CET)
+
+The owner ran a read-only NAS inspection while the **existing fork build remained installed**. Findings:
+
+- No standalone `unshare` binary in PATH (shell reported `unshare: not found`).
+- BusyBox applet list includes **`unshare`** and **`nsenter`**. Upstream's `unshare_command()` should therefore choose `busybox unshare` rather than fail outright. **Whether this BusyBox build accepts upstream's `--propagation slave` syntax is not yet demonstrated.**
+- `/usr/sbin/cgroupfs-mount` and `/usr/sbin/cgroupfs-umount` exist as symlinks to WD firmware scripts under `/usr/local/modules/script/`. Their unmount effects need source inspection before switching to upstream, particularly if its cleanup acts from the WD host namespace.
+- Host cgroup mount remains exactly the original combined `cpu,memory` hierarchy at `/sys/fs/cgroup`, indicating the fork's private namespace approach has preserved the host-visible mount after reboot.
+- Only a fork-managed `dockerd`, Docker-managed `containerd`, and the Portainer container's runc shim were reported by the process search. This is a snapshot, not a proof that stopping all containerd PIDs is generally safe.
+- Docker **29.10.2**, `native`, cgroup **v1**; Portainer CE **2.45.5**, `unless-stopped`, running.
+
+**Next read-only check:** `busybox unshare --help` and the content of both WD cgroup mount/umount scripts (especially operations affecting `/sys/fs/cgroup`). No unshare command should be executed on the live host merely to probe support. Avoid modifying or unmounting any host cgroup and defer the upstream installation until cleanup safety and rollback are assessed.
+
+**Privacy:** No user-specific LAN addresses, hostnames, MACs, full container IDs or raw SSH logs.
