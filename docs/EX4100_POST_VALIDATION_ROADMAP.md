@@ -486,3 +486,25 @@ Docker info shows `SecurityOptions=["name=seccomp,profile=builtin"]`. Portainer 
 **Conclusion:** The previous Alpine DNS and HTTPS probes **cannot** diagnose network because basic Alpine processes consistently fail before doing any networking. Exit 139 conventionally means SIGSEGV. Possible causes (not confirmed): Alpine userspace/ELF loading incompatible with ARM kernel page-size / ABI, image-specific runtime/library fault, or another container runtime restriction. Similar Alpine 3.18+ SIGSEGV behavior has been reported on some **QNAP** ARM models with 32 KiB kernel pages (https://github.com/alpinelinux/docker-alpine/issues/342), but that is **not evidence** that this WD EX4100 has such a page size.
 
 **Next diagnostics, no host changes:** check host `getconf PAGESIZE` or `getconf PAGE_SIZE` and `/proc/meminfo`; compare `alpine:3.17`, `alpine:3.18`, and 3.22 using `--network none` and simple echo before testing network; confirm fetched images are ARM/v7 and record exit codes. Keep default seccomp and no privileged execution. If all Alpine fail, collect container state/error and kernel fault hints without exposing private info. Do not claim Docker bridge is broken until actual network-capable userspace works. Older Alpine tags are for isolated diagnosis only, not for long-term apps.
+
+## Stage 7c — Reproduced 32 KiB kernel page-size incompatibility across Alpine versions (2026-12-12 12:07 CET)
+
+**Hardware evidence:** WD EX4100 Linux `4.14.22-armada-18.09.3` on 32-bit ARMv7. Host `getconf PAGESIZE` returned **32768 bytes (32 KiB)**.
+
+**Docker ARMv7 image comparison, all using `--network none` and `/bin/echo`:**
+
+| Image | Inspected platform | Result |
+| --- | --- | --- |
+| `alpine:3.17` | `linux/arm/v7` | Printed `ALPINE_OK`, exit **0** |
+| `alpine:3.18` | `linux/arm/v7` | No output, exit **139** |
+| `alpine:3.22` | `linux/arm/v7` | No output, exit **139** |
+
+Portainer CE 2.45.5 remained running. Pulls from Docker Hub worked.
+
+**Root-cause assessment:** Very strong evidence of the ARMv7 ELF load-alignment incompatibility with a 32 KiB page kernel, not a DNS or Docker-bridge failure. The **same exact Alpine 3.17 → 3.18 boundary with SIGSEGV on 32-KiB ARMv7 NAS kernels** is independently documented at https://github.com/alpinelinux/docker-alpine/issues/342 and discussed by musl developers at https://openwall.com/lists/musl/2024/01/16/1 . Exact ELF alignment of the WD test binaries has not been inspected; do not claim independent disassembly confirmation.
+
+**Impact:** `linux/arm/v7` Docker-platform compatibility alone does not guarantee runnable applications on this NAS. New app validation must include kernel page-size requirements and actual smoke execution. Alpine 3.17 is EOL: use solely as a temporary controlled diagnostic baseline, not a recommendation for production services.
+
+**Next safe diagnostic:** run existing `alpine:3.17` image under default seccomp and ordinary Docker bridge with `nslookup`, then `wget` HTTPS; explicitly retain process exit codes. Container runs ephemeral, no volume mounts, no privilege escalation or host port publishing. If successes, establishes outbound Docker DNS and HTTPS separate from 3.18+ loader faults.
+
+**Privacy:** Only generic kernel/build, CPU, page size and software versions are stored; omit NAS hostname, local IP, SSH identity and raw container IDs.
