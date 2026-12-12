@@ -2,6 +2,12 @@
 
 This is a repository to provide [apps](https://paul-norman.github.io/WD-NAS-App-Builder/) for the WD NAS machines running OS5 *(FW > 5.27.157 - Debian Bullseye)*. It also provides a base for others to build their own apps and Store repos.
 
+## EX4100 Docker 29.10.2-4 hardware validation (2026-12-12)
+
+The WD My Cloud EX4100 (ARMv7, WD OS5) successfully installed the GitHub-built **Docker 29.10.2-4** app and passed private mount-namespace startup, offline `hello-world` container execution, clean stop/start, automatic startup after a **full NAS reboot**, and another offline `hello-world` after reboot (exit code 0). **Container bridge networking/security and shutdown with running containers are not yet validated.**
+
+See the [hardware validation report](docs/EX4100_DOCKER_29_10_2_HARDWARE_VALIDATION.md) for precise commands, times, build reference, verified configuration and remaining limitations.
+
 ## Installation
 
 To make this process as simple as possible for non-expert users, a [Store](https://paul-norman.github.io/WD-NAS-App-Builder/) app has been created that will replace the now end-of-life *(EOL)* WD Store. This offers up-to-date native apps and Docker "Recipes". The original WD Store apps are still available in one of the tabs, but are very out of date.
