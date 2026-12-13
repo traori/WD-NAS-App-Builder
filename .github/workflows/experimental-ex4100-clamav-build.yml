@@ -1,4 +1,4 @@
-name: Experimental ClamAV 1.5.5 ARMv7 32K compilation
+name: EX4100 ClamAV 1.5.5 ARMv7 build and WD BIN evaluation package
 
 on:
   workflow_dispatch:
@@ -7,7 +7,9 @@ on:
       - feature/ex4100-clamav-1.5.5
     paths:
       - "static/clamav-ex4100/**"
+      - "apps/clamav-ex4100/build.sh"
       - "apps/clamav-ex4100/binaries-check.sh"
+      - "apps/clamav-ex4100/runtime-bundle.sh"
       - ".github/workflows/experimental-ex4100-clamav-build.yml"
 
 concurrency:
@@ -18,22 +20,48 @@ permissions:
   contents: read
 
 jobs:
-  compile:
+  compile-package:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Enable ARMv7 emulation
         uses: docker/setup-qemu-action@v3
         with:
           platforms: arm
-      - name: Build ARMv7 dependencies and ClamAV
+      - name: Compile ClamAV 1.5.5 for ARMv7, bundle private runtime, test large-page ELF
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p packages/static/clamav-ex4100
-          ./build_static.sh clamav-ex4100 armhf
-      - name: Upload compiled ARMv7 proof of concept (only if successful)
+          bash ./build_static.sh clamav-ex4100 armhf
+      - name: Build WD EX4100 .bin using Paul's mksapkg-OS5
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 -f docker/build.Dockerfile -t wd_builder docker
+          docker run --rm --platform linux/amd64 \
+            -e MODEL_OVERRIDE=WDMyCloudEX4100 \
+            -e EX4100_CLAMAV_PACKAGE_EXPERIMENTAL=yes \
+            -v "$PWD":/data wd_builder:latest /bin/bash -c '
+              set -e
+              cd /data/apps/clamav-ex4100
+              bash ./build.sh
+            '
+          ls -lah packages/clamav-ex4100/1.5.5-1/*.bin
+          test "$(find packages/clamav-ex4100/1.5.5-1 -maxdepth 1 -name '*.bin' | wc -l)" -eq 1
+          sha256sum packages/clamav-ex4100/1.5.5-1/*.bin | tee packages/clamav-ex4100/1.5.5-1/SHA256SUMS
+      - name: Upload WD installable-format BIN evaluation candidate
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: WDMyCloudEX4100_clamav-ex4100_1.5.5-1_UNTESTED_BIN
+          path: |
+            packages/clamav-ex4100/1.5.5-1/*.bin
+            packages/clamav-ex4100/1.5.5-1/SHA256SUMS
+          retention-days: 14
+          if-no-files-found: error
+      - name: Upload compiled ARMv7 program proof
         if: success()
         uses: actions/upload-artifact@v4
         with:
