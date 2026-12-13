@@ -3,10 +3,10 @@ Version:			1.5.5-1
 Packager:			traori
 Email:
 Homepage:			https://github.com/Cisco-Talos/clamav
-Description:		ClamAV antivirus engine (EX4100 ARMv7 32K); experimental, not released.
+Description:		ClamAV 1.5.5 ARMv7 32K with WD-inspired management GUI (experimental, not released).
 Icon:				logo.svg
 AddonShowName:		ClamAV EX4100
-AddonIndexPage:
+AddonIndexPage:		index.php
 AddonUsedPort:
 AddonDefaultPort:
 AddonDefaultGroup:
@@ -15,9 +15,9 @@ InstDepend:
 InstConflict:
 StartDepend:
 StartConflict:
-CenterType:			0
-UserControl:		0
+CenterType:			1
+UserControl:		1
 MinFWVer:			5.27.157
 MaxFWVer:
 IndividualFlag:		1
-Hidden:			on
+Hidden:			off
