@@ -1,6 +1,6 @@
 # ClamAV 1.5.5 for WD My Cloud EX4100 (development)
 
-**Status: source/build scaffold, not yet a tested or installable antivirus app.**
+**Status (13 December 2026): experimental ClamAV 1.5.5 ARMv7 compiler, Paul-compatible WD package lifecycle scaffolding, private signature updater and WD-inspired authenticated GUI prototype are in GitHub. NOT YET AN INSTALLABLE OR TESTED ANTIVIRUS APP.**
 
 This project targets WD OS 5, ARMv7 (armhf) and the EX4100's 32 KiB kernel page size. The vendor's **Anti-Virus Essentials** app is marketed as version **1.44**; this is the WD app version, **not** ClamAV's engine or signature-database version. The upstream ClamAV engine's current stable patch is **1.5.5** (November 2026).
 
@@ -33,7 +33,7 @@ The vendor binary has **not** been extracted or audited in this branch. **Do not
 - WD package release: `1.5.5-1` (planned; not released).
 - Signature databases: `main.cvd`, `daily.cvd/.cld`, `bytecode.cvd`; their database revisions/time change independently of the engine version. **A database refresh must never be falsely labeled as a new engine release.**
 
-## Included files
+## Current implementation (not released)\n\n- \`static/clamav-ex4100/armhf.Dockerfile\` and \`static/clamav-ex4100/build.sh\`: compile upstream 1.5.5 in Ubuntu 26.04 ARMv7 with explicit 64 KiB load-alignment linker flags; staged output and Paul's \`ci/check_arm_pages.py\`.\n- \`manage/index.php\`, \`manage/api.php\`: authenticated WD-inspired dashboard, read-only status, scan controls deliberately disabled. NOT the original vendor PHP controller. See \`GUI_POLICY.md\`.\n- \`install.sh\`, \`init.sh\`, \`start.sh\`, \`stop.sh\`, \`clean.sh\`, \`preinst.sh\`, \`remove.sh\`: independent, non-destructive WD app lifecycle.\n- \`clamav-ex4100_ctl.sh\`: private FreshClam configuration; updates disabled pending on-NAS test.\n- \`runtime-bundle.sh\`: ARM runtime loader/dependency packaging helper; still needs integration and test with compiled binaries.\n- \`build.sh\`: Paul-style WD packager with explicit hardware-verification safety gate; no release until tested.\n- GitHub Actions: experimental compile and PHP/shell/Python lint.\n\n## Included files
 
 - `upstream.json`: source and version tracking.
 - `inspect-nas.sh`: **read-only** NAS diagnostics for vendor installation and ClamAV tools.
