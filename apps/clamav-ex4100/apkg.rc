@@ -1,0 +1,23 @@
+Package:			clamav-ex4100
+Version:			1.5.5-1
+Packager:			traori
+Email:
+Homepage:			https://github.com/Cisco-Talos/clamav
+Description:		ClamAV antivirus engine (EX4100 ARMv7 32K); experimental, not released.
+Icon:				logo.svg
+AddonShowName:		ClamAV EX4100
+AddonIndexPage:
+AddonUsedPort:
+AddonDefaultPort:
+AddonDefaultGroup:
+AddonDefaultUser:
+InstDepend:
+InstConflict:
+StartDepend:
+StartConflict:
+CenterType:			0
+UserControl:		0
+MinFWVer:			5.27.157
+MaxFWVer:
+IndividualFlag:		1
+Hidden:			on
