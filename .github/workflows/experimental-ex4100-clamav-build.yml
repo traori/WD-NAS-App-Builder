@@ -10,6 +10,10 @@ on:
       - "apps/clamav-ex4100/binaries-check.sh"
       - ".github/workflows/experimental-ex4100-clamav-build.yml"
 
+concurrency:
+  group: ex4100-clamav-armv7-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
