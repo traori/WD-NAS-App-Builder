@@ -32,6 +32,24 @@ jobs:
         run: |
           set -euo pipefail
           python3 apps/clamav-ex4100/audit_vendor.py /tmp/clamav-audit/original.bin --out /tmp/clamav-audit/detailed_report.json
+      - name: Summarize WD lifecycle and updater integration
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, re
+          report=json.load(open("/tmp/clamav-audit/detailed_report.json"))
+          names=["clamAV/apkg.rc","clamAV/install.sh","clamAV/init.sh","clamAV/start.sh","clamAV/stop.sh","clamAV/preinst.sh","clamAV/remove.sh","clamAV/clean.sh","clamAV/before_apkg.sh","clamAV/etc/freshclam.conf","clamAV/etc/clamset.xml"]
+          for name in names:
+              print("\\n========== "+name+" ==========")
+              s=report["scripts"].get(name,"NOT FOUND")
+              if name.endswith("freshclam.conf"):
+                  keys=("database","update","mirror","log","proxy","scripted","checks","pid","notify","user","example","test","bytecode","private")
+                  s="\\n".join(line for line in s.splitlines() if not line.strip().startswith("#") and (not line.strip() or any(key in line.lower() for key in keys)))
+              print(s[:20000])
+          print("\\n========== ELF INTERPRETERS ==========")
+          for name,item in report["elf_files"].items():
+              print(name, "interpreter=", item.get("interpreter"), "segments=", item.get("loads"))
+          PY
       - name: Store audit report only
         uses: actions/upload-artifact@v4
         with:
