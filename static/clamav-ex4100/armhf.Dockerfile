@@ -7,6 +7,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rustc cargo python3 file binutils \
     libssl-dev libcurl4-openssl-dev libjson-c-dev libpcre2-dev \
     libxml2-dev zlib1g-dev libbz2-dev liblzma-dev libzstd-dev \
-    libncurses-dev libcheck-dev libmspack-dev && \
+    libncurses-dev libmspack-dev && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /work
