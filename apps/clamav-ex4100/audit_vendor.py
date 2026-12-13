@@ -61,7 +61,7 @@ def cvd(data):
 def inspect(path):
     report = {"filename": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
               "bytes": path.stat().st_size, "entries": [], "elf_files": {}, "databases": {}, "scripts": {}}
-    with tarfile.open(fileobj=io.BytesIO(path.read_bytes()[204:]), mode="r:") as archive:
+    with tarfile.open(fileobj=io.BytesIO(path.read_bytes()[204:]), mode="r:*") as archive:
             for member in archive:
                 if not member.isfile():
                     continue
