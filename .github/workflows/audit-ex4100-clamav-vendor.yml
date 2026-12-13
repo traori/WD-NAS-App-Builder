@@ -1,0 +1,40 @@
+name: Detailed original WD ClamAV static audit
+
+on:
+  push:
+    branches:
+      - feature/ex4100-clamav-1.5.5
+    paths:
+      - ".github/workflows/audit-ex4100-clamav-vendor.yml"
+      - "apps/clamav-ex4100/audit_vendor.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch original vendor binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/clamav-audit
+          curl -fL --retry 3 --max-time 450 \
+            https://github.com/traori/WD-NAS-App-Builder/releases/download/clamav-original-1.44/WDMyCloudEX4100_clamAV_1.44.bin \
+            -o /tmp/clamav-audit/original.bin
+          test "$(stat -c %s /tmp/clamav-audit/original.bin)" -eq 239106100
+      - name: Parse WD scripts, versions, signatures, ELF without executing
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 apps/clamav-ex4100/audit_vendor.py /tmp/clamav-audit/original.bin --out /tmp/clamav-audit/detailed_report.json
+      - name: Store audit report only
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex4100-clamav-detailed-audit
+          path: /tmp/clamav-audit/detailed_report.json
+          retention-days: 14
