@@ -67,13 +67,13 @@ def inspect(path):
                     continue
                 name = member.name
                 report["entries"].append({"name": name, "size": member.size})
-                if name.startswith(PROGRAMS) or name in DBS or (name.startswith("clamAV/") and name.endswith(SCRIPT_SUFFIXES)):
+                if name.lower().startswith(PROGRAMS) or name.lower() in DBS or (name.startswith("clamAV/") and name.endswith(SCRIPT_SUFFIXES)):
                     member_file = archive.extractfile(member)
                     if member_file is None:
                         continue
-                    if name in DBS:
+                    if name.lower() in DBS:
                         report["databases"][name] = cvd(member_file.read(512))
-                    elif name.startswith(PROGRAMS):
+                    elif name.lower().startswith(PROGRAMS):
                         data = member_file.read(min(member.size, 8_000_000))
                         report["elf_files"][name] = elf(data) or {"format": "non-ELF", "size": member.size}
                     elif member.size <= 120000:
