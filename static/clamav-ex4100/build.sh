@@ -35,6 +35,6 @@ cp /build/source-commit.txt "${output}/source-commit.txt"
 bash /data/apps/clamav-ex4100/runtime-bundle.sh "${output}"
 # Paul uses 64 KiB checks for ARM so files work on 32 KiB and 64 KiB page kernels.
 python3 /data/ci/check_arm_pages.py "${output}"
-/data/apps/clamav-ex4100/binaries-check.sh "${output}"
+bash /data/apps/clamav-ex4100/binaries-check.sh "${output}"
 printf '%s' "${VERSION}" > /data/packages/static/clamav-ex4100/latest
 chown -R "${HOST_IDS:-1000:1000}" /data/packages/static/clamav-ex4100
