@@ -1,0 +1,40 @@
+name: EX4100 ClamAV shell PHP and audit lint
+
+on:
+  push:
+    branches:
+      - feature/ex4100-clamav-1.5.5
+    paths:
+      - ".github/workflows/lint-ex4100-clamav.yml"
+      - "apps/clamav-ex4100/**"
+      - "static/clamav-ex4100/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax-check shell and Python
+        run: |
+          set -euo pipefail
+          for script in apps/clamav-ex4100/*.sh; do
+            bash -n "$script"
+            if head -n 1 "$script" | grep -q '^#!/bin/sh'; then dash -n "$script"; fi
+          done
+          bash -n static/clamav-ex4100/build.sh
+          python3 -m compileall -q apps/clamav-ex4100
+      - name: Lint WD management PHP
+        run: |
+          set -euo pipefail
+          php -l apps/clamav-ex4100/manage/index.php
+          php -l apps/clamav-ex4100/manage/api.php
+      - name: Confirm independent app package identity
+        run: |
+          set -euo pipefail
+          grep -Eq '^Package:[[:space:]]+clamav-ex4100$' apps/clamav-ex4100/apkg.rc
+          ! grep -ERn 'rm -rf /lib|rm -rf /usr/bin|kill -9.*pidof' apps/clamav-ex4100/{init,stop,remove,clean}.sh
