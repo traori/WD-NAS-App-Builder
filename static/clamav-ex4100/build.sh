@@ -30,6 +30,9 @@ output="/data/packages/static/clamav-ex4100/${VERSION}/armhf"
 mkdir -p "${output}"
 cp -a /build/stage/opt/clamav-ex4100/. "${output}/"
 cp /build/source-commit.txt "${output}/source-commit.txt"
+# Copy the ARMHF runtime loader and all dynamic dependencies into the private tree.
+# If any library fails 64 KiB ELF validation, fail rather than ship a broken package.
+bash /data/apps/clamav-ex4100/runtime-bundle.sh "${output}"
 # Paul uses 64 KiB checks for ARM so files work on 32 KiB and 64 KiB page kernels.
 python3 /data/ci/check_arm_pages.py "${output}"
 /data/apps/clamav-ex4100/binaries-check.sh "${output}"
