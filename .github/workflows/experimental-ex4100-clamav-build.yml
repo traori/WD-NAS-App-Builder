@@ -1,0 +1,38 @@
+name: Experimental ClamAV 1.5.5 ARMv7 32K compilation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/ex4100-clamav-1.5.5
+    paths:
+      - "static/clamav-ex4100/**"
+      - "apps/clamav-ex4100/binaries-check.sh"
+      - ".github/workflows/experimental-ex4100-clamav-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable ARMv7 emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: Build ARMv7 dependencies and ClamAV
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p packages/static/clamav-ex4100
+          ./build_static.sh clamav-ex4100 armhf
+      - name: Upload compiled ARMv7 proof of concept (only if successful)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex4100-clamav-1.5.5-armhf-EXPERIMENTAL
+          path: packages/static/clamav-ex4100/1.5.5/armhf/
+          retention-days: 7
