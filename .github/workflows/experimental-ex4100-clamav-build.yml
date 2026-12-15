@@ -1,0 +1,84 @@
+name: EX4100 ClamAV 1.5.5 ARMv7 build and WD BIN evaluation package
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/ex4100-clamav-1.5.5
+    paths:
+      - "static/clamav-ex4100/**"
+      - "apps/clamav-ex4100/binaries-check.sh"
+      - "apps/clamav-ex4100/runtime-bundle.sh"
+
+concurrency:
+  group: ex4100-clamav-armv7-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  compile-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable ARMv7 emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: Compile ClamAV 1.5.5 for ARMv7, bundle private runtime, test large-page ELF
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p packages/static/clamav-ex4100
+          docker build --platform linux/arm/v7 -f static/clamav-ex4100/armhf.Dockerfile -t static_builder_clamav-ex4100_armhf static/clamav-ex4100
+          docker run --rm --platform linux/arm/v7 -v "$PWD":/data static_builder_clamav-ex4100_armhf /bin/bash /data/static/clamav-ex4100/build.sh
+          sudo chown "$(id -u):$(id -g)" packages/static/clamav-ex4100/armhf-stage.tar
+          mkdir -p packages/static/clamav-ex4100/1.5.5
+          tar --no-same-owner -xf packages/static/clamav-ex4100/armhf-stage.tar -C packages/static/clamav-ex4100/1.5.5
+          printf '%s' 1.5.5 > packages/static/clamav-ex4100/latest
+          python3 ci/check_arm_pages.py packages/static/clamav-ex4100/1.5.5/armhf
+      - name: Save ARM runtime before packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex4100-armhf-stage-tar
+          path: packages/static/clamav-ex4100/armhf-stage.tar
+          retention-days: 7
+          if-no-files-found: error
+      - name: Build WD EX4100 .bin using Paul's mksapkg-OS5
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 -f docker/build.Dockerfile -t wd_builder docker
+          docker run --rm --platform linux/amd64 \
+            -e MODEL_OVERRIDE=WDMyCloudEX4100 \
+            -e EX4100_CLAMAV_PACKAGE_EXPERIMENTAL=yes \
+            -v "$PWD":/data wd_builder:latest /bin/bash -c '
+              set -e
+              apt-get update && apt-get install -y --no-install-recommends python3 binutils
+              chmod +x /data/mksapkg-OS5
+              cd /data/apps/clamav-ex4100
+              bash ./build.sh
+            '
+          sudo chown -R "$(id -u):$(id -g)" packages/clamav-ex4100
+          ls -lah packages/clamav-ex4100/1.5.5-4/*.bin
+          test "$(find packages/clamav-ex4100/1.5.5-4 -maxdepth 1 -name '*.bin' | wc -l)" -eq 1
+          sha256sum packages/clamav-ex4100/1.5.5-4/*.bin | tee packages/clamav-ex4100/1.5.5-4/SHA256SUMS
+      - name: Upload WD installable-format BIN evaluation candidate
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: WDMyCloudEX4100_clamav-ex4100_1.5.5-4_UNTESTED_BIN
+          path: |
+            packages/clamav-ex4100/1.5.5-4/*.bin
+            packages/clamav-ex4100/1.5.5-4/SHA256SUMS
+          retention-days: 14
+          if-no-files-found: error
+      - name: Upload compiled ARMv7 program proof
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex4100-clamav-1.5.5-armhf-EXPERIMENTAL
+          path: packages/static/clamav-ex4100/1.5.5/armhf/
+          retention-days: 7

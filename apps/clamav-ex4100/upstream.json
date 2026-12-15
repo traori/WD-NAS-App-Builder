@@ -1,0 +1,17 @@
+{
+  "name": "ClamAV",
+  "vendor": "Cisco Talos",
+  "engine_version": "1.5.5",
+  "tag": "clamav-1.5.5",
+  "source": "https://github.com/Cisco-Talos/clamav",
+  "source_release": "https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5",
+  "wd_original_app_version": "1.44",
+  "wd_original_package": "clamAV",
+  "planned_package_version": "1.5.5-1",
+  "target": "WDMyCloudEX4100",
+  "arch": "linux/arm/v7",
+  "kernel_page_size": 32768,
+  "status": "not-built-or-tested",
+  "signature_update_tool": "freshclam",
+  "signature_versioning": "independent-from-engine"
+}

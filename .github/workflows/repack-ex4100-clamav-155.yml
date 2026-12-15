@@ -1,0 +1,61 @@
+name: ClamAV EX4100 1.5.5-4 measured WD layout test BIN
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/ex4100-clamav-1.5.5
+    paths:
+      - ".github/workflows/repack-ex4100-clamav-155.yml"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  repack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve successful ARM build from trusted earlier run
+        uses: actions/download-artifact@v4
+        with:
+          name: ex4100-armhf-stage-tar
+          run-id: 49639879280
+          github-token: ${{ github.token }}
+          path: packages/static/clamav-ex4100
+      - name: Validate staged runtime and certificate
+        run: |
+          set -euxo pipefail
+          mkdir -p packages/static/clamav-ex4100/1.5.5
+          tar --no-same-owner -xf packages/static/clamav-ex4100/armhf-stage.tar -C packages/static/clamav-ex4100/1.5.5
+          p=packages/static/clamav-ex4100/1.5.5/armhf
+          test -s "$p/etc/certs/clamav.crt"
+          sha256sum "$p/etc/certs/clamav.crt"
+          openssl x509 -in "$p/etc/certs/clamav.crt" -noout -subject -issuer -dates || openssl x509 -inform DER -in "$p/etc/certs/clamav.crt" -noout -subject -issuer -dates
+          python3 ci/check_arm_pages.py "$p"
+          bash apps/clamav-ex4100/binaries-check.sh "$p"
+          for s in apps/clamav-ex4100/*.sh; do bash -n "$s"; done
+          php -l apps/clamav-ex4100/manage/index.php
+          php -l apps/clamav-ex4100/manage/api.php
+      - name: Package with Pauls WD builder
+        run: |
+          set -euxo pipefail
+          docker build --platform linux/amd64 -f docker/build.Dockerfile -t wd_builder docker
+          docker run --rm --platform linux/amd64 -e MODEL_OVERRIDE=WDMyCloudEX4100 -e EX4100_CLAMAV_PACKAGE_EXPERIMENTAL=yes -v "$PWD":/data wd_builder:latest /bin/bash -c '
+            set -e
+            apt-get update && apt-get install -y --no-install-recommends python3 binutils
+            chmod +x /data/mksapkg-OS5
+            cd /data/apps/clamav-ex4100
+            bash ./build.sh
+          '
+          sudo chown -R "$(id -u):$(id -g)" packages/clamav-ex4100
+          cd packages/clamav-ex4100/1.5.5-4
+          test -s clamav-ex4100_1.5.5-4_WDMyCloudEX4100.bin
+          sha256sum *.bin > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WDMyCloudEX4100_clamav-ex4100_1.5.5-4_TEST_BIN
+          path: |
+            packages/clamav-ex4100/1.5.5-4/*.bin
+            packages/clamav-ex4100/1.5.5-4/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

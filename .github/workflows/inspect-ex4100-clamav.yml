@@ -1,0 +1,58 @@
+name: Inspect WD ClamAV original package
+
+on:
+  push:
+    branches:
+      - feature/ex4100-clamav-1.5.5
+    paths:
+      - ".github/workflows/inspect-ex4100-clamav.yml"
+      - "apps/clamav-ex4100/analyze_vendor_bin.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch released vendor file (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/clamav-original
+          curl --fail --location --retry 4 --connect-timeout 20 --max-time 450 \
+            "https://github.com/traori/WD-NAS-App-Builder/releases/download/clamav-original-1.44/WDMyCloudEX4100_clamAV_1.44.bin" \
+            -o /tmp/clamav-original/vendor.bin
+          test "$(stat -c %s /tmp/clamav-original/vendor.bin)" -eq 239106100
+          sha256sum /tmp/clamav-original/vendor.bin > /tmp/clamav-original/vendor.sha256
+          file /tmp/clamav-original/vendor.bin > /tmp/clamav-original/vendor.filetype.txt
+          od -An -tx1 -N256 /tmp/clamav-original/vendor.bin > /tmp/clamav-original/vendor.header.hex
+      - name: Inspect archive, without execution or installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 apps/clamav-ex4100/analyze_vendor_bin.py /tmp/clamav-original/vendor.bin \
+            --report /tmp/clamav-original/vendor_report.json
+          python3 - <<'PY'
+          import json
+          p='/tmp/clamav-original/vendor_report.json'
+          data=json.load(open(p))
+          print('SHA256:',data['sha256'])
+          for archive in data['archives']:
+              print('archive:',archive['format'],'offset:',archive['offset'],'files:',archive['total'])
+              for f in archive['files'][:60]:
+                  print(' ',f['path'],f['size'])
+          PY
+      - name: Upload analysis only (not the proprietary 239 MB binary)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex4100-clamav-vendor-inspection
+          path: |
+            /tmp/clamav-original/vendor.sha256
+            /tmp/clamav-original/vendor.filetype.txt
+            /tmp/clamav-original/vendor.header.hex
+            /tmp/clamav-original/vendor_report.json
+          retention-days: 14

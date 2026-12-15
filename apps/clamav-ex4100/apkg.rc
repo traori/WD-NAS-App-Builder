@@ -1,0 +1,23 @@
+Package:			clamav-ex4100
+Version:			1.5.5-4
+Packager:			traori
+Email:
+Homepage:			https://github.com/Cisco-Talos/clamav
+Description:		ClamAV 1.5.5 ARMv7 32K with WD-inspired management GUI (experimental, not released).
+Icon:				logo.svg
+AddonShowName:		ClamAV EX4100
+AddonIndexPage:		index.php
+AddonUsedPort:
+AddonDefaultPort:
+AddonDefaultGroup:
+AddonDefaultUser:
+InstDepend:
+InstConflict:
+StartDepend:
+StartConflict:
+CenterType:			1
+UserControl:		1
+MinFWVer:			5.27.157
+MaxFWVer:
+IndividualFlag:		1
+Hidden:			off

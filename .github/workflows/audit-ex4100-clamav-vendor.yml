@@ -1,0 +1,58 @@
+name: Detailed original WD ClamAV static audit
+
+on:
+  push:
+    branches:
+      - feature/ex4100-clamav-1.5.5
+    paths:
+      - ".github/workflows/audit-ex4100-clamav-vendor.yml"
+      - "apps/clamav-ex4100/audit_vendor.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch original vendor binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/clamav-audit
+          curl -fL --retry 3 --max-time 450 \
+            https://github.com/traori/WD-NAS-App-Builder/releases/download/clamav-original-1.44/WDMyCloudEX4100_clamAV_1.44.bin \
+            -o /tmp/clamav-audit/original.bin
+          test "$(stat -c %s /tmp/clamav-audit/original.bin)" -eq 239106100
+      - name: Parse WD scripts, versions, signatures, ELF without executing
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 apps/clamav-ex4100/audit_vendor.py /tmp/clamav-audit/original.bin --out /tmp/clamav-audit/detailed_report.json
+      - name: Summarize WD lifecycle and updater integration
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, re
+          report=json.load(open("/tmp/clamav-audit/detailed_report.json"))
+          names=["clamAV/apkg.rc","clamAV/install.sh","clamAV/init.sh","clamAV/start.sh","clamAV/stop.sh","clamAV/preinst.sh","clamAV/remove.sh","clamAV/clean.sh","clamAV/before_apkg.sh","clamAV/etc/freshclam.conf","clamAV/etc/clamset.xml"]
+          for name in names:
+              print("\\n========== "+name+" ==========")
+              s=report["scripts"].get(name,"NOT FOUND")
+              if name.endswith("freshclam.conf"):
+                  keys=("database","update","mirror","log","proxy","scripted","checks","pid","notify","user","example","test","bytecode","private")
+                  s="\\n".join(line for line in s.splitlines() if not line.strip().startswith("#") and (not line.strip() or any(key in line.lower() for key in keys)))
+              print(s[:20000])
+          print("\\n========== ELF INTERPRETERS ==========")
+          for name,item in report["elf_files"].items():
+              print(name, "interpreter=", item.get("interpreter"), "segments=", item.get("loads"))
+          PY
+      - name: Store audit report only
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex4100-clamav-detailed-audit
+          path: /tmp/clamav-audit/detailed_report.json
+          retention-days: 14
