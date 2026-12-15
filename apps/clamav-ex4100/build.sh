@@ -11,14 +11,14 @@ if [ "${EX4100_CLAMAV_PACKAGE_EXPERIMENTAL:-}" != "yes" ]; then
 fi
 
 STATIC_PATH="${REPO_PATH}/packages/static/clamav-ex4100/${APP_UPSTREAM_VERSION}/armhf"
-for file in bin/clamscan bin/freshclam bin/sigtool runtime/ld-linux-armhf.so.3; do
+for file in bin/clamscan bin/freshclam bin/sigtool runtime/ld-linux-armhf.so.3 etc/certs/clamav.crt; do
     [ -s "${STATIC_PATH}/${file}" ] || abort "Required ARMv7 binary missing: ${file}"
 done
 
 mkdir -p binaries
 # The original WD app must remain untouched. Include a private armhf loader,
 # all dependency libraries, and modern ClamAV tools in the new app directory.
-cp -a "${STATIC_PATH}/bin" "${STATIC_PATH}/lib" "${STATIC_PATH}/runtime" binaries/
+cp -a "${STATIC_PATH}/bin" "${STATIC_PATH}/lib" "${STATIC_PATH}/runtime" "${STATIC_PATH}/etc" binaries/
 cp -a "${STATIC_PATH}/sbin" binaries/ 2>/dev/null || true
 cp -a "${STATIC_PATH}/source-commit.txt" binaries/ 2>/dev/null || true
 
