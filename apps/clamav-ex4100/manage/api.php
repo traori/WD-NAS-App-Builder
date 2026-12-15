@@ -30,7 +30,7 @@ if ($action==='status') {
         if(($h[0]??'')==='ClamAV-VDB'){$vers[]=$name.' #'.($h[2]??'?');$last=max($last,filemtime($p));}
     }
     $busy=is_dir($data.'/job.lock');
-    manage_json(['busy'=>$busy,'status'=>trim(@file_get_contents($data.'/logs/status')?:'Bereit'),'date'=>$last?date('d.m.Y H:i:s',$last):'Nicht aktualisiert','database'=>implode(' · ',$vers)]);
+    manage_json(['busy'=>$busy,'has_report'=>is_file($data.'/logs/last-scan.log'),'status'=>trim(@file_get_contents($data.'/logs/status')?:'Bereit'),'date'=>$last?date('d.m.Y H:i:s',$last):'Nicht aktualisiert','database'=>implode(' · ',$vers)]);
 }
 if ($action==='folders') {
     $p=(string)($_GET['path']??'');$out=roots();
@@ -49,7 +49,7 @@ if($action==='settings' && $_SERVER['REQUEST_METHOD']==='GET')manage_json(settin
 manage_require_action('clamav-ex4100');
 if($action==='settings'){
     $exclude=(string)($_POST['exclude']??'');$types=(string)($_POST['types']??'');
-    if(strlen($exclude)>2048 || strlen($types)>256 || !preg_match('~^[a-zA-Z0-9, ._-]*$~D',$types))manage_fail(400,'Ungültige Einstellungen');
+    if(($exclude!=='' && !folder_ok($exclude)) || strlen($exclude)>2048 || strlen($types)>256 || !preg_match('~^[a-zA-Z0-9, ._-]*$~D',$types))manage_fail(400,'Ungültige Einstellungen');
     $s=['before'=>($_POST['before']??'')==='1','exclude'=>$exclude,'types'=>$types];
     if(!manage_write_file($data.'/config/ui.json',json_encode($s)))manage_fail(500,'Speichern fehlgeschlagen');
     manage_json();

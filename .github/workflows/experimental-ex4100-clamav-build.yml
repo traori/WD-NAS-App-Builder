@@ -7,12 +7,8 @@ on:
       - feature/ex4100-clamav-1.5.5
     paths:
       - "static/clamav-ex4100/**"
-      - "apps/clamav-ex4100/build.sh"
-      - "apps/clamav-ex4100/apkg.rc"
-      - "apps/clamav-ex4100/clamav-ex4100_ctl.sh"
       - "apps/clamav-ex4100/binaries-check.sh"
       - "apps/clamav-ex4100/runtime-bundle.sh"
-      - ".github/workflows/experimental-ex4100-clamav-build.yml"
 
 concurrency:
   group: ex4100-clamav-armv7-${{ github.ref }}
@@ -66,17 +62,17 @@ jobs:
               bash ./build.sh
             '
           sudo chown -R "$(id -u):$(id -g)" packages/clamav-ex4100
-          ls -lah packages/clamav-ex4100/1.5.5-3/*.bin
-          test "$(find packages/clamav-ex4100/1.5.5-3 -maxdepth 1 -name '*.bin' | wc -l)" -eq 1
-          sha256sum packages/clamav-ex4100/1.5.5-3/*.bin | tee packages/clamav-ex4100/1.5.5-3/SHA256SUMS
+          ls -lah packages/clamav-ex4100/1.5.5-4/*.bin
+          test "$(find packages/clamav-ex4100/1.5.5-4 -maxdepth 1 -name '*.bin' | wc -l)" -eq 1
+          sha256sum packages/clamav-ex4100/1.5.5-4/*.bin | tee packages/clamav-ex4100/1.5.5-4/SHA256SUMS
       - name: Upload WD installable-format BIN evaluation candidate
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: WDMyCloudEX4100_clamav-ex4100_1.5.5-3_UNTESTED_BIN
+          name: WDMyCloudEX4100_clamav-ex4100_1.5.5-4_UNTESTED_BIN
           path: |
-            packages/clamav-ex4100/1.5.5-3/*.bin
-            packages/clamav-ex4100/1.5.5-3/SHA256SUMS
+            packages/clamav-ex4100/1.5.5-4/*.bin
+            packages/clamav-ex4100/1.5.5-4/SHA256SUMS
           retention-days: 14
           if-no-files-found: error
       - name: Upload compiled ARMv7 program proof

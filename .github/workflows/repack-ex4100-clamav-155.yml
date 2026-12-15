@@ -1,4 +1,4 @@
-name: ClamAV EX4100 1.5.5-3 WD-style GUI test BIN
+name: ClamAV EX4100 1.5.5-4 measured WD layout test BIN
 on:
   workflow_dispatch:
   push:
@@ -34,6 +34,8 @@ jobs:
           python3 ci/check_arm_pages.py "$p"
           bash apps/clamav-ex4100/binaries-check.sh "$p"
           for s in apps/clamav-ex4100/*.sh; do bash -n "$s"; done
+          php -l apps/clamav-ex4100/manage/index.php
+          php -l apps/clamav-ex4100/manage/api.php
       - name: Package with Pauls WD builder
         run: |
           set -euxo pipefail
@@ -46,14 +48,14 @@ jobs:
             bash ./build.sh
           '
           sudo chown -R "$(id -u):$(id -g)" packages/clamav-ex4100
-          cd packages/clamav-ex4100/1.5.5-3
-          test -s clamav-ex4100_1.5.5-3_WDMyCloudEX4100.bin
+          cd packages/clamav-ex4100/1.5.5-4
+          test -s clamav-ex4100_1.5.5-4_WDMyCloudEX4100.bin
           sha256sum *.bin > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: WDMyCloudEX4100_clamav-ex4100_1.5.5-3_TEST_BIN
+          name: WDMyCloudEX4100_clamav-ex4100_1.5.5-4_TEST_BIN
           path: |
-            packages/clamav-ex4100/1.5.5-3/*.bin
-            packages/clamav-ex4100/1.5.5-3/SHA256SUMS
+            packages/clamav-ex4100/1.5.5-4/*.bin
+            packages/clamav-ex4100/1.5.5-4/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
