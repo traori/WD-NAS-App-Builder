@@ -1,7 +1,7 @@
 #!/bin/bash
 # WD My Cloud OS5 package following Paul Norman's build_helpers.sh conventions.
-# Produces a SELF-CONTAINED, GUI-ONLY, UNTESTED evaluation .bin.
-# No background scanning, no signature downloads, no automatic quarantine.
+# Produces a SELF-CONTAINED, MANUAL SCAN, UNTESTED evaluation .bin.
+# Manual scan/update only; no automatic quarantine.
 set -Eeo pipefail
 
 . ../build_helpers.sh

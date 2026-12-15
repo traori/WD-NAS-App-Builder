@@ -66,17 +66,17 @@ jobs:
               bash ./build.sh
             '
           sudo chown -R "$(id -u):$(id -g)" packages/clamav-ex4100
-          ls -lah packages/clamav-ex4100/1.5.5-2/*.bin
-          test "$(find packages/clamav-ex4100/1.5.5-2 -maxdepth 1 -name '*.bin' | wc -l)" -eq 1
-          sha256sum packages/clamav-ex4100/1.5.5-2/*.bin | tee packages/clamav-ex4100/1.5.5-2/SHA256SUMS
+          ls -lah packages/clamav-ex4100/1.5.5-3/*.bin
+          test "$(find packages/clamav-ex4100/1.5.5-3 -maxdepth 1 -name '*.bin' | wc -l)" -eq 1
+          sha256sum packages/clamav-ex4100/1.5.5-3/*.bin | tee packages/clamav-ex4100/1.5.5-3/SHA256SUMS
       - name: Upload WD installable-format BIN evaluation candidate
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: WDMyCloudEX4100_clamav-ex4100_1.5.5-2_UNTESTED_BIN
+          name: WDMyCloudEX4100_clamav-ex4100_1.5.5-3_UNTESTED_BIN
           path: |
-            packages/clamav-ex4100/1.5.5-2/*.bin
-            packages/clamav-ex4100/1.5.5-2/SHA256SUMS
+            packages/clamav-ex4100/1.5.5-3/*.bin
+            packages/clamav-ex4100/1.5.5-3/SHA256SUMS
           retention-days: 14
           if-no-files-found: error
       - name: Upload compiled ARMv7 program proof

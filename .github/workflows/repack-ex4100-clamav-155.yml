@@ -1,4 +1,4 @@
-name: ClamAV EX4100 1.5.5-2 certificate fix BIN
+name: ClamAV EX4100 1.5.5-3 WD-style GUI test BIN
 on:
   workflow_dispatch:
   push:
@@ -46,14 +46,14 @@ jobs:
             bash ./build.sh
           '
           sudo chown -R "$(id -u):$(id -g)" packages/clamav-ex4100
-          cd packages/clamav-ex4100/1.5.5-2
-          test -s clamav-ex4100_1.5.5-2_WDMyCloudEX4100.bin
+          cd packages/clamav-ex4100/1.5.5-3
+          test -s clamav-ex4100_1.5.5-3_WDMyCloudEX4100.bin
           sha256sum *.bin > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: WDMyCloudEX4100_clamav-ex4100_1.5.5-2_TEST_BIN
+          name: WDMyCloudEX4100_clamav-ex4100_1.5.5-3_TEST_BIN
           path: |
-            packages/clamav-ex4100/1.5.5-2/*.bin
-            packages/clamav-ex4100/1.5.5-2/SHA256SUMS
+            packages/clamav-ex4100/1.5.5-3/*.bin
+            packages/clamav-ex4100/1.5.5-3/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
