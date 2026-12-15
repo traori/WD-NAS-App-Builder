@@ -26,7 +26,7 @@ cmake -S clamav -B out -G Ninja \
   -D ENABLE_DOCS=OFF
 cmake --build out --parallel 2
 DESTDIR=/build/stage cmake --install out
-output="/data/packages/static/clamav-ex4100/${VERSION}/armhf"
+output="/build/export/armhf"
 mkdir -p "${output}"
 cp -a /build/stage/opt/clamav-ex4100/. "${output}/"
 cp /build/source-commit.txt "${output}/source-commit.txt"
@@ -36,5 +36,5 @@ bash /data/apps/clamav-ex4100/runtime-bundle.sh "${output}"
 # Paul uses 64 KiB checks for ARM so files work on 32 KiB and 64 KiB page kernels.
 python3 /data/ci/check_arm_pages.py "${output}"
 bash /data/apps/clamav-ex4100/binaries-check.sh "${output}"
-printf '%s' "${VERSION}" > /data/packages/static/clamav-ex4100/latest
-chown -R "${HOST_IDS:-1000:1000}" /data/packages/static/clamav-ex4100
+# Transfer through a single tar file; do not traverse the x86 host filesystem as ARM32.
+tar -C /build/export -cf /data/packages/static/clamav-ex4100/armhf-stage.tar armhf

@@ -34,7 +34,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p packages/static/clamav-ex4100
-          bash ./build_static.sh clamav-ex4100 armhf
+          docker build --platform linux/arm/v7 -f static/clamav-ex4100/armhf.Dockerfile -t static_builder_clamav-ex4100_armhf static/clamav-ex4100
+          docker run --rm --platform linux/arm/v7 -v "$PWD":/data static_builder_clamav-ex4100_armhf /bin/bash /data/static/clamav-ex4100/build.sh
+          sudo chown "$(id -u):$(id -g)" packages/static/clamav-ex4100/armhf-stage.tar
+          mkdir -p packages/static/clamav-ex4100/1.5.5
+          tar --no-same-owner -xf packages/static/clamav-ex4100/armhf-stage.tar -C packages/static/clamav-ex4100/1.5.5
+          printf '%s' 1.5.5 > packages/static/clamav-ex4100/latest
+          python3 ci/check_arm_pages.py packages/static/clamav-ex4100/1.5.5/armhf
+      - name: Save ARM runtime before packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex4100-armhf-stage-tar
+          path: packages/static/clamav-ex4100/armhf-stage.tar
+          retention-days: 7
+          if-no-files-found: error
       - name: Build WD EX4100 .bin using Paul's mksapkg-OS5
         shell: bash
         run: |
@@ -45,9 +58,12 @@ jobs:
             -e EX4100_CLAMAV_PACKAGE_EXPERIMENTAL=yes \
             -v "$PWD":/data wd_builder:latest /bin/bash -c '
               set -e
+              apt-get update && apt-get install -y --no-install-recommends python3 binutils
+              chmod +x /data/mksapkg-OS5
               cd /data/apps/clamav-ex4100
               bash ./build.sh
             '
+          sudo chown -R "$(id -u):$(id -g)" packages/clamav-ex4100
           ls -lah packages/clamav-ex4100/1.5.5-1/*.bin
           test "$(find packages/clamav-ex4100/1.5.5-1 -maxdepth 1 -name '*.bin' | wc -l)" -eq 1
           sha256sum packages/clamav-ex4100/1.5.5-1/*.bin | tee packages/clamav-ex4100/1.5.5-1/SHA256SUMS
